@@ -1,27 +1,40 @@
-# modbus-swift
+# swift-modbus-nio
 
-Production-ready Modbus implementation in pure Swift, built on [SwiftNIO](https://github.com/apple/swift-nio).
+Modbus client library in pure Swift on [SwiftNIO](https://github.com/apple/swift-nio): TCP, TLS, UDP, and Serial RTU/ASCII.
 
-[![Swift 6.2+](https://img.shields.io/badge/Swift-6.2+-F05138.svg?logo=swift&logoColor=white)](https://swift.org)
-[![Platforms](https://img.shields.io/badge/Platforms-macOS%20|%20iOS%20|%20Linux-lightgrey.svg)](https://swift.org)
-[![SPM Compatible](https://img.shields.io/badge/SPM-Compatible-brightgreen.svg)](https://swift.org/package-manager/)
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+**This is a fork.** It is the North-Zen fork of [3a4oT/modbus-swift](https://github.com/3a4oT/modbus-swift)
+(Apache-2.0, copyright Petro Rovenskyi), taken from upstream tag `1.0.2` (commit `7130151`). The fork exists because
+the swift-edge-gateway needs a Modbus/TCP client that never blocks a thread in C and that behaves correctly under
+concurrent callers, timeouts and dropped connections. Every change is a separate commit so it can be offered back to
+upstream. What changed, why, what was measured and what is still wrong: **[FORK.md](FORK.md)**.
+The original license and copyright headers are kept ([LICENSE](LICENSE), [NOTICE](NOTICE)); files the fork changed
+carry a modification note as Apache-2.0 section 4(b) requires.
+
+## What is tested (and what is not)
+
+| Item | Status |
+|------|--------|
+| Swift 6.2.4 and 6.4.3 on Linux aarch64 (the official `swift:6.2` and `swift:6.4.3` images) | build and full test run, see FORK.md for the numbers |
+| Linux x86_64, macOS, iOS and the other Apple platforms | **not tested by the fork.** `Package.swift` declares macOS 15 / iOS 18 / tvOS 18 / watchOS 11 / visionOS 2 and nothing in the code needs more than `Synchronization.Mutex`, but that is a claim from reading, not a test result |
+| Real Modbus devices, interoperability with other Modbus stacks | **not tested** (the upstream pymodbus reference tests were removed from this fork, see FORK.md) |
+| Serial: real `termios` code path | tested over a pseudo-terminal on Linux only; real RS-485 hardware not tested |
 
 ## Features
 
-- **Pure Swift** — No C dependencies
-- **Complete Modbus Protocol** — All 19 function codes (CANopen excluded), TCP/TLS/UDP (SwiftNIO), Serial RTU/ASCII (POSIX)
-- **Swift 6.2** — Typed throws, `Span<UInt8>` parsing, `Mutex` request serialization
-- **Protocol Compliant** — Test vectors cross-checked against pymodbus
-- **Observability** — swift-log, swift-metrics, ServiceLifecycle integration
+- **Pure Swift**, no C targets
+- All upstream function codes (CANopen excluded) over TCP/TLS/UDP (SwiftNIO) and Serial RTU/ASCII (POSIX)
+- Typed throws, `Span<UInt8>` parsing, `Synchronization.Mutex`
+- Observability: swift-log, swift-metrics, ServiceLifecycle
+- Fork: serial-mode request serialisation (FIFO gate) for TCP, TLS, UDP and Serial, local `address + count` validation,
+  reconnect after the device drops the connection, a `TLS` package trait (so a TCP-only build does not link swift-nio-ssl)
 
-## Modules
+## Products
 
 | Module | Description |
 |--------|-------------|
-| **ModbusCore** | Zero-dependency PDU builders/parsers and CRC-16 |
-| **ModbusKit** | SwiftNIO-based TCP, TLS, UDP clients |
-| **ModbusSerial** | POSIX termios-based Serial RTU and ASCII clients |
+| `ModbusCore` | Zero-dependency PDU builders/parsers and CRC-16 |
+| `ModbusKit` | SwiftNIO-based TCP, TLS, UDP clients |
+| `ModbusSerial` | POSIX termios-based Serial RTU and ASCII clients |
 
 ## Transports
 
@@ -58,6 +71,43 @@ Then add to your target:
 )
 ```
 
+## Installation
+
+Package name and identity are `swift-modbus-nio` (SwiftPM derives the identity from the URL, so it is the last path
+component of the repository URL).
+
+```swift
+// Package.swift
+dependencies: [
+    .package(url: "https://github.com/North-Zen/swift-modbus-nio.git", branch: "main"),   // or revision: "<commit>"
+],
+targets: [
+    .target(
+        name: "YourApp",
+        dependencies: [
+            .product(name: "ModbusKit", package: "swift-modbus-nio"),      // TCP, TLS, UDP clients
+            .product(name: "ModbusSerial", package: "swift-modbus-nio"),   // Serial RTU / ASCII
+            .product(name: "ModbusCore", package: "swift-modbus-nio"),     // PDU builders/parsers, CRC, zero dependencies
+        ]
+    ),
+]
+```
+
+The fork has no version tags yet (upstream's `1.0.2` tag is not in this repository), so depend on a branch or, better
+for a production build, pin a `revision:`. A `from:` requirement will not resolve until the fork publishes tags.
+`import Logging`, `Metrics` or `ServiceLifecycle` in your own code needs those packages declared in your manifest too.
+
+### Without TLS (`traits: []`)
+
+TLS is the package trait `TLS` and is on by default (as upstream). A consumer that only needs Modbus/TCP, like the
+gateway, turns it off so swift-nio-ssl is not linked and `ModbusTLSClient` is not compiled:
+
+```swift
+.package(url: "https://github.com/North-Zen/swift-modbus-nio.git", branch: "main", traits: []),
+```
+
+Building this package itself without TLS: `swift build --disable-default-traits`.
+
 ## Quick Start
 
 ### Scoped Client (CLI / Scripts / Tests)
@@ -68,17 +118,17 @@ Auto-closes connection when scope exits. Best for one-off operations:
 import ModbusKit
 
 // TCP
-let registers = try await withModbusTCPClient(host: "192.168.1.100") { client in
+let tcpRegisters = try await withModbusTCPClient(host: "192.168.1.100") { client in
     try await client.readHoldingRegisters(address: 0, count: 10, unitId: 1).registers
 }
 
-// TLS
-let registers = try await withModbusTLSClient(host: "secure.example.com") { client in
+// TLS (needs the default `TLS` trait)
+let tlsRegisters = try await withModbusTLSClient(host: "secure.example.com") { client in
     try await client.readHoldingRegisters(address: 0, count: 10, unitId: 1).registers
 }
 
 // UDP
-let registers = try await withModbusUDPClient(host: "192.168.1.100") { client in
+let udpRegisters = try await withModbusUDPClient(host: "192.168.1.100") { client in
     try await client.readHoldingRegisters(address: 0, count: 10, unitId: 1).registers
 }
 ```
@@ -165,7 +215,7 @@ let config = RTUClientConfiguration(
     handleLocalEcho: true  // For RS-485 half-duplex adapters
 )
 
-let client = ModbusRTUClient(path: "/dev/ttyUSB0", configuration: config)
+let client = ModbusRTUClient(configuration: config)
 try await client.connect()
 let response = try await client.readHoldingRegisters(address: 0, count: 10, unitId: 1)
 await client.close()
@@ -260,8 +310,9 @@ Test thoroughly with your specific hardware before enabling in production.
 
 ## Requirements
 
-- Swift 6.2+
-- macOS 26+, iOS 26+, or Linux (Ubuntu 24.04+)
+- Swift 6.2 or newer (`swift-tools-version: 6.2`; built and tested with 6.2.4 and 6.4.3, see above)
+- Platforms declared in `Package.swift`: macOS 15, iOS 18, Mac Catalyst 18, tvOS 18, watchOS 11, visionOS 2, and Linux.
+  Only Linux aarch64 is tested by the fork.
 
 ## Documentation
 
@@ -303,4 +354,4 @@ swiftformat . --lint
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE) for details.
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Original work copyright Petro Rovenskyi; fork modifications copyright North-Zen contributors.
