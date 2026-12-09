@@ -219,6 +219,9 @@ public final class ModbusTCPClient: ModbusClient, MBAPTransport, @unchecked Send
             _handler.withLock { $0 = nil }
             _channel.withLock { $0 = newChannel }
             _state.withLock { $0 = .connected }
+            // North-Zen fork: notice a connection closed by the peer (or by an error), otherwise the state stays
+            // `.connected` forever and `ensureConnected()` never reconnects.
+            newChannel.closeFuture.whenComplete { [weak self] _ in self?.channelDidClose(newChannel) }
             recordActivity()
             metrics?.recordConnect()
             logger?.debug("Connected to \(configuration.host):\(configuration.port)")
@@ -712,6 +715,25 @@ public final class ModbusTCPClient: ModbusClient, MBAPTransport, @unchecked Send
     }
 
     /// Cancels the idle timer.
+    /// Called when `channel` closed. Only acts if it is still the current channel and nobody is closing on purpose.
+    private func channelDidClose(_ channel: Channel) {
+        let isCurrent = _channel.withLock { current -> Bool in
+            guard let current, current === channel else { return false }
+            return true
+        }
+        guard isCurrent else { return }
+        let transitioned = _state.withLock { state -> Bool in
+            guard state == .connected else { return false }
+            state = .disconnected
+            return true
+        }
+        guard transitioned else { return }
+        _channel.withLock { if $0 === channel { $0 = nil } }
+        cancelIdleTimer()
+        metrics?.recordDisconnect()
+        logger?.debug("Connection closed by peer: \(configuration.host):\(configuration.port)")
+    }
+
     private func cancelIdleTimer() {
         _idleTimerTask.withLock { task in
             task?.cancel()

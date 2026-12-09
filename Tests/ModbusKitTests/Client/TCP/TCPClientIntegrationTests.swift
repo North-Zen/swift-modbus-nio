@@ -2,6 +2,7 @@
 // Copyright 2025 North-Zen contributors (fork modification; original project copyright Petro Rovenskyi)
 
 import Foundation
+import NIOConcurrencyHelpers
 @testable import ModbusKit
 import Testing
 
@@ -130,5 +131,39 @@ struct TCPClientIntegrationTests {
         await #expect(throws: ModbusClientError.self) { _ = try await c.writeMultipleRegisters(address: 0, values: [UInt16](repeating: 1, count: 124), unitId: 1) }
         await #expect(throws: ModbusClientError.self) { _ = try await c.writeMultipleRegisters(address: 0, values: [], unitId: 1) }
         await #expect(throws: ModbusClientError.self) { _ = try await c.writeMultipleCoils(address: 0, values: [Bool](repeating: true, count: 1969), unitId: 1) }
+    }
+
+    @Test("After the device drops the connection, the next request reconnects (strategy .immediate)")
+    func reconnectsAfterPeerDrop() async throws {
+        let total = NIOLockedValueBox(0)
+        let slave = try await TestSlave { _, f in
+            let n = total.withLockedValue { $0 += 1; return $0 }
+            return n == 1 ? .close : .reply(TestSlave.standard(f))
+        }
+        let c = ModbusTCPClient(configuration: ModbusClientConfiguration(
+            host: "127.0.0.1", port: slave.port, timeout: .seconds(2), retries: 0, idleTimeout: nil,
+            reconnectionStrategy: .immediate,
+            pipelining: PipeliningConfiguration(maxInFlight: 1, requestTimeout: .seconds(2))))
+        try await c.connect()
+        await #expect(throws: ModbusClientError.self) { _ = try await c.readHoldingRegisters(address: 0, count: 1, unitId: 1) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!c.isConnected)   // the client must notice that the peer closed the connection
+        let r = try await c.readHoldingRegisters(address: 3, count: 1, unitId: 1)
+        #expect(r.registers == [3])
+        await c.close(); await slave.shutdown()
+    }
+
+    @Test("With reconnection disabled, a dropped connection reports notConnected on the next request")
+    func noReconnectWhenDisabled() async throws {
+        let total = NIOLockedValueBox(0)
+        let slave = try await TestSlave { _, f in
+            let n = total.withLockedValue { $0 += 1; return $0 }
+            return n == 1 ? .close : .reply(TestSlave.standard(f))
+        }
+        let c = client(slave); try await c.connect()
+        await #expect(throws: ModbusClientError.self) { _ = try await c.readHoldingRegisters(address: 0, count: 1, unitId: 1) }
+        try await Task.sleep(for: .milliseconds(50))
+        await #expect(throws: ModbusClientError.notConnected) { _ = try await c.readHoldingRegisters(address: 3, count: 1, unitId: 1) }
+        await c.close(); await slave.shutdown()
     }
 }
