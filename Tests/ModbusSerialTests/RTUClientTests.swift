@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Petro Rovenskyi
+// Modified by North-Zen contributors (fork): address range tests, see FORK.md
 
 @testable import ModbusSerial
 import Testing
@@ -463,5 +464,63 @@ struct RTUClientTests {
 
         #expect(typedResponse.registers == [0x1234])
         #expect(typedResponse.count == 1)
+    }
+}
+
+// MARK: - Address range (North-Zen fork)
+
+@Suite("RTU/ASCII address range")
+struct SerialAddressRangeTests {
+    let config = RTUClientConfiguration(
+        serialConfiguration: SerialConfiguration(
+            port: "/dev/mock", baudRate: .b9600, parity: .none, stopBits: .one, dataBits: .eight,
+            timeout: .milliseconds(100)),
+        retries: 0)
+
+    func isRangeError(_ e: RTUClientError) -> Bool {
+        if case let .invalidParameter(m) = e { return m.contains("65536") }
+        return false
+    }
+
+    @Test("RTU rejects address + count > 65536 before any I/O, accepts exactly 65536")
+    func rtu() async throws {
+        let mock = MockSerialPort()
+        let client = ModbusRTUClient(port: mock, configuration: config)
+        try await client.connect()
+        do { _ = try await client.readHoldingRegisters(address: 65535, count: 2); Issue.record("expected error") }
+        catch { #expect(isRangeError(error)) }
+        do { _ = try await client.readCoils(address: 65000, count: 600); Issue.record("expected error") }
+        catch { #expect(isRangeError(error)) }
+        do { _ = try await client.writeMultipleRegisters(address: 65535, values: [1, 2]); Issue.record("expected error") }
+        catch { #expect(isRangeError(error)) }
+        do {
+            _ = try await client.readWriteMultipleRegisters(readAddress: 0, readCount: 1, writeAddress: 65535, writeValues: [1, 2])
+            Issue.record("expected error")
+        } catch { #expect(isRangeError(error)) }
+        // exactly at the end of the address space is valid (the mock answers)
+        let ok = try await client.readHoldingRegisters(address: 65535, count: 1)
+        #expect(ok.registers.count == 1)
+    }
+
+    @Test("ASCII rejects address + count > 65536")
+    func ascii() async throws {
+        let mock = MockSerialPort()
+        await mock.setProtocolMode(.ascii)
+        let asciiConfig = ASCIIClientConfiguration(
+            serialConfiguration: SerialConfiguration(
+                port: "/dev/mock", baudRate: .b9600, parity: .even, stopBits: .one, dataBits: .seven,
+                timeout: .milliseconds(100)),
+            retries: 0)
+        let client = ModbusASCIIClient(port: mock, configuration: asciiConfig)
+        try await client.connect()
+        let message = await rangeMessage { _ = try await client.readHoldingRegisters(address: 65535, count: 2) }
+        #expect(message?.contains("65536") == true)
+    }
+
+    func rangeMessage(_ body: () async throws -> Void) async -> String? {
+        do { try await body() } catch {
+            if let e = error as? ASCIIClientError, case let .invalidParameter(m) = e { return m }
+        }
+        return nil
     }
 }

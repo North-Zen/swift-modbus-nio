@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Petro Rovenskyi
+// Modified by North-Zen contributors (fork): see FORK.md
 
 import ModbusCore
 
@@ -32,8 +33,14 @@ extension ModbusRTUClient {
         guard readCount >= 1, readCount <= 125 else {
             throw .invalidParameter("readCount must be 1-125")
         }
+        if let message = ModbusLimits.addressRangeViolation(address: readAddress, count: Int(readCount)) {
+            throw .invalidParameter(message)
+        }
         guard writeValues.count >= 1, writeValues.count <= 121 else {
             throw .invalidParameter("writeValues count must be 1-121")
+        }
+        if let message = ModbusLimits.addressRangeViolation(address: writeAddress, count: writeValues.count) {
+            throw .invalidParameter(message)
         }
 
         let request = buildRTUReadWriteMultipleRegistersRequest(

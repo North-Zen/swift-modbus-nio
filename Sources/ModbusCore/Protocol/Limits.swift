@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Petro Rovenskyi
+// Modified by North-Zen contributors (fork): see FORK.md
 
 // MARK: - PDUSize
 
@@ -74,6 +75,18 @@ public enum ModbusLimits {
     public static let maxReadWriteWriteRegisters: UInt16 = 121
     /// Maximum FIFO count (per Modbus spec: 31)
     public static let maxFIFOCount: UInt16 = 31
+
+    /// North-Zen fork: Modbus data model addresses are 16-bit (0...65535). A block that starts at `address` and
+    /// spans `count` items must end at or before address 65535, otherwise the request is invalid on the wire
+    /// (devices answer "illegal data address" or, worse, wrap around).
+    ///
+    /// - Returns: `nil` when `address + count <= 65536`, otherwise a description of the violation.
+    public static func addressRangeViolation(address: UInt16, count: Int) -> String? {
+        guard count >= 0, Int(address) + count <= 65536 else {
+            return "address + count must be <= 65536 (address \(address), count \(count))"
+        }
+        return nil
+    }
 }
 
 // MARK: - Coil Constants

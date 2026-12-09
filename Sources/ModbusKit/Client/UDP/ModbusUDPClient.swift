@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Petro Rovenskyi
+// Modified by North-Zen contributors (fork): see FORK.md
 
 import Logging
 import Metrics
@@ -154,6 +155,9 @@ public final class ModbusUDPClient: ModbusClient, @unchecked Sendable {
         unitId: UInt8,
     ) async throws(ModbusClientError) -> ReadRegistersResponse {
         try validateReadParameters(count: count)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
         return try await sendReadRequest(
             functionCode: ModbusFunctionCode.readHoldingRegisters,
             address: address,
@@ -169,6 +173,9 @@ public final class ModbusUDPClient: ModbusClient, @unchecked Sendable {
         unitId: UInt8,
     ) async throws(ModbusClientError) -> ReadRegistersResponse {
         try validateReadParameters(count: count)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
         return try await sendReadRequest(
             functionCode: ModbusFunctionCode.readInputRegisters,
             address: address,
@@ -202,6 +209,9 @@ public final class ModbusUDPClient: ModbusClient, @unchecked Sendable {
         unitId: UInt8,
     ) async throws(ModbusClientError) -> WriteMultipleRegistersResponse {
         try validateWriteParameters(values: values)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: values.count) {
+            throw .invalidParameter(message)
+        }
         let pdu = buildWriteMultipleRegistersPDU(address: address, values: values)
         let responseBytes = try await sendRequest(pdu: pdu, unitId: unitId)
 
@@ -221,6 +231,9 @@ public final class ModbusUDPClient: ModbusClient, @unchecked Sendable {
         unitId: UInt8,
     ) async throws(ModbusClientError) -> ReadBitsResponse {
         try validateReadCoilsParameters(count: count)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
         let pdu = buildReadCoilsPDU(address: address, count: count)
         let responseBytes = try await sendRequest(pdu: pdu, unitId: unitId)
 
@@ -242,6 +255,9 @@ public final class ModbusUDPClient: ModbusClient, @unchecked Sendable {
         unitId: UInt8,
     ) async throws(ModbusClientError) -> ReadBitsResponse {
         try validateReadCoilsParameters(count: count)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
         let pdu = buildReadDiscreteInputsPDU(address: address, count: count)
         let responseBytes = try await sendRequest(pdu: pdu, unitId: unitId)
 
@@ -279,6 +295,9 @@ public final class ModbusUDPClient: ModbusClient, @unchecked Sendable {
         unitId: UInt8,
     ) async throws(ModbusClientError) -> WriteMultipleCoilsResponse {
         try validateWriteCoilsParameters(values: values)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: values.count) {
+            throw .invalidParameter(message)
+        }
         let pdu = buildWriteMultipleCoilsPDU(address: address, values: values)
         let responseBytes = try await sendRequest(pdu: pdu, unitId: unitId)
 
@@ -317,7 +336,13 @@ public final class ModbusUDPClient: ModbusClient, @unchecked Sendable {
         unitId: UInt8,
     ) async throws(ModbusClientError) -> ReadWriteMultipleRegistersResponse {
         try validateReadParameters(count: readCount)
-        try validateWriteParameters(values: writeValues)
+        if let message = ModbusLimits.addressRangeViolation(address: readAddress, count: Int(readCount)) {
+            throw .invalidParameter(message)
+        }
+        try validateReadWriteWriteParameters(values: writeValues)
+        if let message = ModbusLimits.addressRangeViolation(address: writeAddress, count: writeValues.count) {
+            throw .invalidParameter(message)
+        }
 
         let pdu = buildReadWriteMultipleRegistersPDU(
             readAddress: readAddress,

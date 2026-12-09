@@ -167,6 +167,9 @@ public final class ModbusASCIIClient: Sendable {
         unitId: UInt8 = 1,
     ) async throws(ASCIIClientError) -> ReadRegistersResponse {
         try validateReadParameters(count: count, maxCount: 125)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
 
         let pdu = buildReadHoldingRegistersPDU(address: address, count: count)
         let responsePDU = try await sendRequest(unitId: unitId, pdu: pdu)
@@ -185,6 +188,9 @@ public final class ModbusASCIIClient: Sendable {
         unitId: UInt8 = 1,
     ) async throws(ASCIIClientError) -> ReadRegistersResponse {
         try validateReadParameters(count: count, maxCount: 125)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
 
         let pdu = buildReadInputRegistersPDU(address: address, count: count)
         let responsePDU = try await sendRequest(unitId: unitId, pdu: pdu)
@@ -203,6 +209,9 @@ public final class ModbusASCIIClient: Sendable {
         unitId: UInt8 = 1,
     ) async throws(ASCIIClientError) -> ReadBitsResponse {
         try validateReadParameters(count: count, maxCount: 2000)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
 
         let pdu = buildReadCoilsPDU(address: address, count: count)
         let responsePDU = try await sendRequest(unitId: unitId, pdu: pdu)
@@ -225,6 +234,9 @@ public final class ModbusASCIIClient: Sendable {
         unitId: UInt8 = 1,
     ) async throws(ASCIIClientError) -> ReadBitsResponse {
         try validateReadParameters(count: count, maxCount: 2000)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
 
         let pdu = buildReadDiscreteInputsPDU(address: address, count: count)
         let responsePDU = try await sendRequest(unitId: unitId, pdu: pdu)
@@ -267,6 +279,9 @@ public final class ModbusASCIIClient: Sendable {
         guard values.count >= 1, values.count <= 123 else {
             throw .invalidParameter("values count must be 1-123")
         }
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: values.count) {
+            throw .invalidParameter(message)
+        }
 
         let pdu = buildWriteMultipleRegistersPDU(address: address, values: values)
         let responsePDU = try await sendRequest(unitId: unitId, pdu: pdu)
@@ -302,6 +317,9 @@ public final class ModbusASCIIClient: Sendable {
     ) async throws(ASCIIClientError) -> WriteMultipleCoilsResponse {
         guard values.count >= 1, values.count <= 1968 else {
             throw .invalidParameter("values count must be 1-1968")
+        }
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: values.count) {
+            throw .invalidParameter(message)
         }
 
         let pdu = buildWriteMultipleCoilsPDU(address: address, values: values)

@@ -181,6 +181,9 @@ public final class ModbusRTUClient: Sendable {
         unitId: UInt8 = 1,
     ) async throws(RTUClientError) -> ReadRegistersResponse {
         try validateReadParameters(count: count, maxCount: 125)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
 
         let request = buildRTUReadRequest(
             address: address,
@@ -204,6 +207,9 @@ public final class ModbusRTUClient: Sendable {
         unitId: UInt8 = 1,
     ) async throws(RTUClientError) -> ReadRegistersResponse {
         try validateReadParameters(count: count, maxCount: 125)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
 
         let request = buildRTUReadInputRegistersRequest(
             address: address,
@@ -227,6 +233,9 @@ public final class ModbusRTUClient: Sendable {
         unitId: UInt8 = 1,
     ) async throws(RTUClientError) -> ReadBitsResponse {
         try validateReadParameters(count: count, maxCount: 2000)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
 
         let request = buildRTUReadCoilsRequest(
             address: address,
@@ -250,6 +259,9 @@ public final class ModbusRTUClient: Sendable {
         unitId: UInt8 = 1,
     ) async throws(RTUClientError) -> ReadBitsResponse {
         try validateReadParameters(count: count, maxCount: 2000)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
 
         let request = buildRTUReadDiscreteInputsRequest(
             address: address,
@@ -290,6 +302,9 @@ public final class ModbusRTUClient: Sendable {
         unitId: UInt8 = 1,
     ) async throws(RTUClientError) -> RTUReadResponse {
         try validateReadParameters(count: count, maxCount: 125)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
 
         let request = buildRTUReadRequest(
             address: address,
@@ -321,6 +336,9 @@ public final class ModbusRTUClient: Sendable {
         unitId: UInt8 = 1,
     ) async throws(RTUClientError) -> RTUReadResponse {
         try validateReadParameters(count: count, maxCount: 125)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
 
         let request = buildRTUReadInputRegistersRequest(
             address: address,
@@ -352,6 +370,9 @@ public final class ModbusRTUClient: Sendable {
         unitId: UInt8 = 1,
     ) async throws(RTUClientError) -> RTUReadResponse {
         try validateReadParameters(count: count, maxCount: 2000)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
 
         let request = buildRTUReadCoilsRequest(
             address: address,
@@ -383,6 +404,9 @@ public final class ModbusRTUClient: Sendable {
         unitId: UInt8 = 1,
     ) async throws(RTUClientError) -> RTUReadResponse {
         try validateReadParameters(count: count, maxCount: 2000)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
 
         let request = buildRTUReadDiscreteInputsRequest(
             address: address,
@@ -430,6 +454,9 @@ public final class ModbusRTUClient: Sendable {
         guard values.count >= 1, values.count <= 123 else {
             throw .invalidParameter("values count must be 1-123")
         }
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: values.count) {
+            throw .invalidParameter(message)
+        }
 
         let request = buildRTUWriteMultipleRegistersRequest(
             address: address,
@@ -475,6 +502,9 @@ public final class ModbusRTUClient: Sendable {
     ) async throws(RTUClientError) -> WriteMultipleCoilsResponse {
         guard values.count >= 1, values.count <= 1968 else {
             throw .invalidParameter("values count must be 1-1968")
+        }
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: values.count) {
+            throw .invalidParameter(message)
         }
 
         let request = buildRTUWriteMultipleCoilsRequest(

@@ -309,6 +309,9 @@ public final class ModbusTLSClient: ModbusClient, MBAPTransport, @unchecked Send
         unitId: UInt8,
     ) async throws(ModbusClientError) -> ReadRegistersResponse {
         try validateReadParameters(count: count)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
         return try await sendReadRegistersRequest(
             functionCode: ModbusFunctionCode.readHoldingRegisters,
             address: address,
@@ -324,6 +327,9 @@ public final class ModbusTLSClient: ModbusClient, MBAPTransport, @unchecked Send
         unitId: UInt8,
     ) async throws(ModbusClientError) -> ReadRegistersResponse {
         try validateReadParameters(count: count)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
         return try await sendReadRegistersRequest(
             functionCode: ModbusFunctionCode.readInputRegisters,
             address: address,
@@ -352,6 +358,9 @@ public final class ModbusTLSClient: ModbusClient, MBAPTransport, @unchecked Send
         unitId: UInt8,
     ) async throws(ModbusClientError) -> WriteMultipleRegistersResponse {
         try validateWriteParameters(values: values)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: values.count) {
+            throw .invalidParameter(message)
+        }
         return try await sendWriteMultipleRegistersRequest(
             address: address,
             values: values,
@@ -366,6 +375,9 @@ public final class ModbusTLSClient: ModbusClient, MBAPTransport, @unchecked Send
         unitId: UInt8,
     ) async throws(ModbusClientError) -> ReadBitsResponse {
         try validateReadCoilsParameters(count: count)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
         return try await sendReadBitsRequest(
             functionCode: ModbusFunctionCode.readCoils,
             address: address,
@@ -381,6 +393,9 @@ public final class ModbusTLSClient: ModbusClient, MBAPTransport, @unchecked Send
         unitId: UInt8,
     ) async throws(ModbusClientError) -> ReadBitsResponse {
         try validateReadCoilsParameters(count: count)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: Int(count)) {
+            throw .invalidParameter(message)
+        }
         return try await sendReadBitsRequest(
             functionCode: ModbusFunctionCode.readDiscreteInputs,
             address: address,
@@ -409,6 +424,9 @@ public final class ModbusTLSClient: ModbusClient, MBAPTransport, @unchecked Send
         unitId: UInt8,
     ) async throws(ModbusClientError) -> WriteMultipleCoilsResponse {
         try validateWriteCoilsParameters(values: values)
+        if let message = ModbusLimits.addressRangeViolation(address: address, count: values.count) {
+            throw .invalidParameter(message)
+        }
         return try await sendWriteMultipleCoilsRequest(
             address: address,
             values: values,
@@ -440,7 +458,13 @@ public final class ModbusTLSClient: ModbusClient, MBAPTransport, @unchecked Send
         unitId: UInt8,
     ) async throws(ModbusClientError) -> ReadWriteMultipleRegistersResponse {
         try validateReadParameters(count: readCount)
+        if let message = ModbusLimits.addressRangeViolation(address: readAddress, count: Int(readCount)) {
+            throw .invalidParameter(message)
+        }
         try validateReadWriteWriteParameters(values: writeValues)
+        if let message = ModbusLimits.addressRangeViolation(address: writeAddress, count: writeValues.count) {
+            throw .invalidParameter(message)
+        }
         return try await sendReadWriteMultipleRegistersRequest(
             readAddress: readAddress,
             readCount: readCount,
