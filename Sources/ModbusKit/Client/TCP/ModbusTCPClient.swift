@@ -198,9 +198,9 @@ public final class ModbusTCPClient: ModbusClient, MBAPTransport, @unchecked Send
                 .connectTimeout(.nanoseconds(timeoutNanos))
                 .channelInitializer { [pipelining = configuration.pipelining] channel in
                     // Select handler mode based on pipelining configuration
-                    let handlerMode: ModbusResponseHandler.Mode = pipelining.isEnabled
-                        ? .pipelining(maxInFlight: pipelining.maxInFlight)
-                        : .serial
+                    // North-Zen fork: always match by transaction id; "serial" is a FIFO gate in `sendRequest`
+                    // (the upstream single-promise serial handler mismatched concurrent callers, see FORK.md).
+                    let handlerMode: ModbusResponseHandler.Mode = .pipelining(maxInFlight: pipelining.maxInFlight)
 
                     return channel.pipeline.addHandlers([
                         ByteToMessageHandler(ModbusFrameDecoder()),
@@ -495,51 +495,40 @@ public final class ModbusTCPClient: ModbusClient, MBAPTransport, @unchecked Send
             ? configuration.pipelining.requestTimeout
             : configuration.timeout
 
-        switch handler.mode {
-        case .serial:
-            // Serial mode: write first, then wait
-            do {
-                try await channel.writeAndFlush(data)
-                recordActivity()
-            } catch {
-                throw .ioError("Write failed: \(error)")
-            }
-
-            return try await waitForSerialResponse(handler: handler, eventLoop: eventLoop, timeout: timeout)
-
-        case .pipelining:
-            // Pipelining mode: register BEFORE write, then write, then wait
-            let promise = eventLoop.makePromise(of: [UInt8].self)
-
-            // Step 1: Register promise (throws if limit reached or ID in use)
-            do {
-                try handler.registerRequest(transactionId: transactionId, promise: promise)
-                metrics?.recordPipeliningPendingRequests(handler.pendingCount)
-            } catch {
-                if case .tooManyPendingRequests = error {
-                    metrics?.recordPipeliningBackpressure()
-                }
-                throw error
-            }
-
-            // Step 2: Write (if fails, cancel the registered promise)
-            do {
-                try await channel.writeAndFlush(data)
-                recordActivity()
-            } catch {
-                handler.cancelRequest(transactionId: transactionId)
-                metrics?.recordPipeliningPendingRequests(handler.pendingCount)
-                throw .ioError("Write failed: \(error)")
-            }
-
-            // Step 3: Wait for promise with timeout
-            return try await waitForPipeliningResponse(
-                promise: promise,
-                transactionId: transactionId,
-                handler: handler,
-                timeout: timeout,
-            )
+        // Serial mode: one request on the wire at a time (FIFO gate). Pipelining mode: up to maxInFlight, matched by id.
+        let serial = !configuration.pipelining.isEnabled
+        if serial {
+            do { try await serialGate.acquire() } catch { throw .ioError("request cancelled while queued") }
         }
+        defer { if serial { serialGate.release() } }
+
+        // Register BEFORE write: the response may arrive before the await point.
+        let promise = eventLoop.makePromise(of: [UInt8].self)
+        do {
+            try handler.registerRequest(transactionId: transactionId, promise: promise)
+            metrics?.recordPipeliningPendingRequests(handler.pendingCount)
+        } catch {
+            if case .tooManyPendingRequests = error {
+                metrics?.recordPipeliningBackpressure()
+            }
+            throw error
+        }
+
+        do {
+            try await channel.writeAndFlush(data)
+            recordActivity()
+        } catch {
+            handler.cancelRequest(transactionId: transactionId)
+            metrics?.recordPipeliningPendingRequests(handler.pendingCount)
+            throw .ioError("Write failed: \(error)")
+        }
+
+        return try await waitForPipeliningResponse(
+            promise: promise,
+            transactionId: transactionId,
+            handler: handler,
+            timeout: timeout,
+        )
     }
 
     /// Maps MBAP errors to client errors.
@@ -621,6 +610,7 @@ public final class ModbusTCPClient: ModbusClient, MBAPTransport, @unchecked Send
     // MARK: Private
 
     private let eventLoopGroup: EventLoopGroup
+    private let serialGate = FIFOGate()
     private let transactionIdGenerator: TransactionIdGenerator
     private let _state: Mutex<ConnectionState>
     private let _channel: Mutex<Channel?>
