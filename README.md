@@ -1,6 +1,6 @@
-<p align="center"><img src="docs/swift.png" width="280" alt="Swift"></p>
+<p align="center"><img src="docs/swift.png" width="100%" alt="Swift"></p>
 
-<h1 align="center">-ོ Swift Modbus - NIO</h1>
+<h1 align="center">Swift Modbus - NIO</h1>
 
 <p align="center"><sub>Not affiliated with Apple. Swift and the Swift logo are trademarks of Apple Inc.</sub></p>
 
