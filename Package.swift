@@ -68,6 +68,8 @@ let package = Package(
             name: "ModbusKitTests",
             dependencies: [
                 "ModbusKit",
+                .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOPosix", package: "swift-nio"),
                 .product(name: "NIOEmbedded", package: "swift-nio"),
             ],
         ),
