@@ -1,4 +1,4 @@
-# swift-modbus-nio
+# -ོ Swift Modbus - NIO
 
 Modbus client library in pure Swift on [SwiftNIO](https://github.com/apple/swift-nio): TCP, TLS, UDP, and Serial RTU/ASCII.
 
