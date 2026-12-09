@@ -1,4 +1,8 @@
+<p align="center"><img src="docs/swift.png" width="280" alt="Swift"></p>
+
 <h1 align="center">-ོ Swift Modbus - NIO</h1>
+
+<p align="center"><sub>Not affiliated with Apple. Swift and the Swift logo are trademarks of Apple Inc.</sub></p>
 
 Modbus client library in pure Swift on [SwiftNIO](https://github.com/apple/swift-nio): TCP, TLS, UDP, and Serial RTU/ASCII.
 
