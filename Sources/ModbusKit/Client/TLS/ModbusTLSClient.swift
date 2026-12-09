@@ -238,12 +238,17 @@ public final class ModbusTLSClient: ModbusClient, MBAPTransport, @unchecked Send
                     // (the upstream single-promise serial handler mismatched concurrent callers, see FORK.md).
                     let handlerMode: ModbusResponseHandler.Mode = .pipelining(maxInFlight: pipelining.maxInFlight)
 
-                    return channel.pipeline.addHandler(sslHandler).flatMap {
-                        // Then Modbus handlers (same as TCP)
-                        channel.pipeline.addHandlers([
+                    // TLS handler first, then the Modbus handlers (same as TCP). syncOperations: on the event loop;
+                    // neither `NIOSSLHandler` nor `ByteToMessageHandler` is `Sendable`.
+                    do {
+                        try channel.pipeline.syncOperations.addHandlers([
+                            sslHandler,
                             ByteToMessageHandler(ModbusFrameDecoder()),
                             ModbusResponseHandler(mode: handlerMode),
                         ])
+                        return channel.eventLoop.makeSucceededVoidFuture()
+                    } catch {
+                        return channel.eventLoop.makeFailedFuture(error)
                     }
                 }
 

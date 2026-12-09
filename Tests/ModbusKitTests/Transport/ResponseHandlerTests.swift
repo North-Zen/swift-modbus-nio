@@ -292,10 +292,10 @@ struct ResponseHandlerTests {
     /// Creates an EmbeddedChannel with full Modbus TCP pipeline.
     private func makeFullPipelineChannel() throws -> EmbeddedChannel {
         let channel = EmbeddedChannel()
-        try channel.pipeline.addHandlers([
+        try channel.pipeline.syncOperations.addHandlers([
             ByteToMessageHandler(ModbusFrameDecoder()),
             ModbusResponseHandler(),
-        ]).wait()
+        ])
         return channel
     }
 

@@ -24,7 +24,7 @@ struct FuzzTests {
                 let n = min(total, Int.random(in: 1...40, using: &rng)); total -= n
                 var buf = channel.allocator.buffer(capacity: n)
                 for _ in 0..<n { buf.writeInteger(UInt8.random(in: 0...255, using: &rng)) }
-                try? channel.writeInbound(buf)
+                _ = try? channel.writeInbound(buf)
             }
             _ = try? channel.finish()
         }
@@ -40,7 +40,7 @@ struct FuzzTests {
             if Bool.random(using: &rng) { bytes.removeLast(Int.random(in: 0..<bytes.count, using: &rng)) }
             let channel = EmbeddedChannel(handler: ByteToMessageHandler(ModbusFrameDecoder()))
             var buf = channel.allocator.buffer(capacity: bytes.count); buf.writeBytes(bytes)
-            try? channel.writeInbound(buf)
+            _ = try? channel.writeInbound(buf)
             _ = try? channel.finish()
         }
     }

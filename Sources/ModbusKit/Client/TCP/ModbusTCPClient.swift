@@ -205,10 +205,17 @@ public final class ModbusTCPClient: ModbusClient, MBAPTransport, @unchecked Send
                     // (the upstream single-promise serial handler mismatched concurrent callers, see FORK.md).
                     let handlerMode: ModbusResponseHandler.Mode = .pipelining(maxInFlight: pipelining.maxInFlight)
 
-                    return channel.pipeline.addHandlers([
-                        ByteToMessageHandler(ModbusFrameDecoder()),
-                        ModbusResponseHandler(mode: handlerMode),
-                    ])
+                    // syncOperations: we are on the channel's event loop, and `ByteToMessageHandler` is deliberately
+                    // not `Sendable` (Swift 6 diagnostics fire for the async `addHandlers`).
+                    do {
+                        try channel.pipeline.syncOperations.addHandlers([
+                            ByteToMessageHandler(ModbusFrameDecoder()),
+                            ModbusResponseHandler(mode: handlerMode),
+                        ])
+                        return channel.eventLoop.makeSucceededVoidFuture()
+                    } catch {
+                        return channel.eventLoop.makeFailedFuture(error)
+                    }
                 }
 
             let newChannel = try await bootstrap.connect(

@@ -33,12 +33,15 @@ final class TestSlave: @unchecked Sendable {
         channel = try await ServerBootstrap(group: group)
             .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
             .childChannelInitializer { ch in
-                var handlers: [any ChannelHandler] = []
-                #if TLS
-                if let sslContext { handlers.append(NIOSSLServerHandler(context: sslContext)) }
-                #endif
-                handlers += [ByteToMessageHandler(ModbusFrameDecoder()), SlaveHandler(respond: respond)]
-                return ch.pipeline.addHandlers(handlers)
+                do {
+                    #if TLS
+                    if let sslContext { try ch.pipeline.syncOperations.addHandler(NIOSSLServerHandler(context: sslContext)) }
+                    #endif
+                    try ch.pipeline.syncOperations.addHandlers([ByteToMessageHandler(ModbusFrameDecoder()), SlaveHandler(respond: respond)])
+                    return ch.eventLoop.makeSucceededVoidFuture()
+                } catch {
+                    return ch.eventLoop.makeFailedFuture(error)
+                }
             }
             .bind(host: "127.0.0.1", port: 0).get()
         port = channel.localAddress?.port ?? 0

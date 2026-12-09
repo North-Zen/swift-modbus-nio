@@ -417,7 +417,7 @@ struct FrameDecoderTests {
         _ = try channel.readInbound(as: [UInt8].self)
 
         // Channel close with empty buffer should succeed
-        try channel.finish()
+        _ = try channel.finish()
     }
 
     @Test("Channel can be reused after frames")
@@ -451,7 +451,7 @@ struct FrameDecoderTests {
     /// Creates an EmbeddedChannel with ModbusFrameDecoder installed.
     private func makeChannel() throws -> EmbeddedChannel {
         let channel = EmbeddedChannel()
-        try channel.pipeline.addHandler(ByteToMessageHandler(ModbusFrameDecoder())).wait()
+        try channel.pipeline.syncOperations.addHandler(ByteToMessageHandler(ModbusFrameDecoder()))
         return channel
     }
 
