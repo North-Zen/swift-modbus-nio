@@ -29,4 +29,4 @@ but a source review and socket-level tests found defects that matter for a gatew
 
 ## Known upstream flake
 `ModbusResponseHandler` tests (`--filter ResponseHandlerTests`) hang intermittently (3 of 25 runs on unmodified upstream 1.0.2,
-5 of 25 on this fork; Linux aarch64, Swift 6.2.4). Cause not found; the hang is in the test process, not in the product code path used by the gateway.
+5 of 25 on this fork; Linux aarch64, Swift 6.2.4). Cause not found (not investigated further).
