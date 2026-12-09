@@ -1,0 +1,8 @@
+modbus-swift (North-Zen fork)
+Copyright 2025 Petro Rovenskyi (original work, Apache-2.0, https://github.com/3a4oT/modbus-swift)
+Modifications copyright North-Zen contributors.
+
+This product is a modified version of modbus-swift 1.0.2 (upstream commit 7130151).
+It is licensed under the Apache License, Version 2.0 (see LICENSE). The original copyright and SPDX
+headers are kept in every file; files changed or added by the fork carry a modification note,
+and the list of changes is in FORK.md.
