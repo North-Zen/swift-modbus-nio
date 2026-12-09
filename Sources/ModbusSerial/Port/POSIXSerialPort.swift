@@ -183,7 +183,8 @@ public final class POSIXSerialPort: SerialPort, @unchecked Sendable {
         while totalWritten < count {
             let remaining = count - totalWritten
             let result = bytes.withUnsafeBufferPointer { ptr in
-                writeToFD(fileDescriptor, ptr.baseAddress! + totalWritten, remaining)
+                guard let base = ptr.baseAddress else { errno = EINVAL; return -1 }
+                return writeToFD(fileDescriptor, base + totalWritten, remaining)
             }
 
             if result < 0 {

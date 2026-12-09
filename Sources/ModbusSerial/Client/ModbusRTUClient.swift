@@ -606,7 +606,7 @@ public final class ModbusRTUClient: Sendable {
                         continue
                     } catch {
                         // Reconnect failed, propagate original error
-                        throw lastError!
+                        throw lastError ?? error
                     }
                 }
 
