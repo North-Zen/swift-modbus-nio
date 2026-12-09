@@ -95,7 +95,7 @@ ModbusSerial: readHoldingRegisters() → writes to serial, reads response
 
 1. **Typed Throws** - All errors are typed (`throws(ModbusClientError)`)
 2. **Span-Based Parsing** - Zero-copy parsing with `Span<UInt8>`
-3. **Protocol Compliance** - Validated against pymodbus reference
+3. **Protocol Compliance** - Protocol vectors cross-checked against pymodbus (no live reference-server tests in this fork)
 4. **Request Serialization** - Prevents device malfunction from concurrent requests
 5. **Timeout Everything** - No unbounded waits
 

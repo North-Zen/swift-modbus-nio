@@ -22,7 +22,6 @@ but a source review and socket-level tests found defects that matter for a gatew
 ## Not changed / known gaps
 - `address + count > 65536` is not rejected locally (the device answers illegal data address).
 - UDP and Serial clients have no socket-level tests added here. TLS client untouched except for the trait gate.
-- Upstream reference tests need the pymodbus Docker server (`docker-compose.yml`); not run here.
 5. `perf(ModbusKit)`: per-request timeout is a one-shot event-loop task (was a task group + `Task.sleep` per request), and the
    response handler is looked up once per connection. Non-`ModbusClientError` failures (decoder error, dropped channel) now surface
    as `.ioError` instead of being reported as `.timeout`.
@@ -30,3 +29,16 @@ but a source review and socket-level tests found defects that matter for a gatew
 ## Known upstream flake
 `ModbusResponseHandler` tests (`--filter ResponseHandlerTests`) hang intermittently (3 of 25 runs on unmodified upstream 1.0.2,
 5 of 25 on this fork; Linux aarch64, Swift 6.2.4). Cause not found (not investigated further).
+
+## Repository policy: Swift and C only (commit `chore: remove non-Swift code`)
+Removed from the repository: `docker/pymodbus-server/reference_server.py`, `docker/pymodbus-tls-server/tls_reference_server.py`,
+`Scripts/install-hooks.sh`, `docker/pymodbus-tls-server/generate_certs.sh`, both Dockerfiles, `docker-compose.yml`, the committed
+test private keys and certificates (`docker/pymodbus-tls-server/certs/*`), and `Tests/ModbusKitTests/Integration/Reference/**`
+(`PymodbusIntegrationTests`, TLS tests that needed the Docker server). The CI `integration` job and the devcontainer
+docker feature were removed with them.
+
+**Real loss, stated plainly:** interoperability against the pymodbus reference implementation (TCP and TLS, all function
+codes, exception paths, pipelining) is no longer tested. Replacement coverage is the scripted Swift slave
+(`Tests/.../Client/TCP/TestSlave.swift`) which tests only what we script, so it cannot find disagreements with how
+a third-party stack interprets the spec. In the old state those tests also failed (not skipped) on any machine without
+Docker: 73 issues in a run without the server (Terukur, Swift 6.2.4).

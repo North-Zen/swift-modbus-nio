@@ -9,11 +9,6 @@ Package.resolved
 xcuserdata/
 DerivedData/
 
-# Python (Docker reference servers)
-.venv/
-__pycache__/
-*.pyc
-
 # macOS
 .DS_Store
 

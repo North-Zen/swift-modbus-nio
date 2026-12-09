@@ -55,7 +55,7 @@ jobs:
         run: swift build --build-tests
 
       - name: Unit Tests
-        run: swift test --skip PymodbusIntegrationTests --parallel
+        run: swift test --parallel
 
   # MARK: - Build & Unit Tests (Linux)
 
@@ -85,39 +85,4 @@ jobs:
         run: swift build --build-tests
 
       - name: Unit Tests
-        run: swift test --skip PymodbusIntegrationTests --parallel
-
-  # MARK: - Integration Tests (pymodbus reference server)
-
-  integration:
-    name: Integration Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    needs: build-linux
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Swift
-        uses: swift-actions/setup-swift@v2
-        with:
-          swift-version: ${{ env.SWIFT_VERSION }}
-
-      - name: Cache SPM
-        uses: actions/cache@v4
-        with:
-          path: .build
-          key: ${{ runner.os }}-spm-${{ github.repository }}-${{ hashFiles('Package.resolved') }}
-          restore-keys: |
-            ${{ runner.os }}-spm-${{ github.repository }}-
-
-      - name: Start reference servers
-        run: docker compose up -d --wait
-
-      - name: Integration Tests
-        run: swift test --filter PymodbusIntegrationTests
-
-      - name: Stop reference servers
-        if: always()
-        run: docker compose down
+        run: swift test --parallel

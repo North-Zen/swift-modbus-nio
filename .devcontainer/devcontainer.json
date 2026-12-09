@@ -9,7 +9,6 @@
             "upgradePackages": true
         },
         "ghcr.io/devcontainers/features/git:1": {},
-        "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {},
         "ghcr.io/swift-server-community/swift-devcontainer-features/swiftformat:0": {}
     },
     "runArgs": [
@@ -17,9 +16,6 @@
         "--security-opt",
         "seccomp=unconfined"
     ],
-    "containerEnv": {
-        "MODBUS_TEST_HOST": "host.docker.internal"
-    },
     "customizations": {
         "vscode": {
             "extensions": [

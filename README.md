@@ -12,7 +12,7 @@ Production-ready Modbus implementation in pure Swift, built on [SwiftNIO](https:
 - **Pure Swift** — No C dependencies
 - **Complete Modbus Protocol** — All 19 function codes (CANopen excluded), TCP/TLS/UDP (SwiftNIO), Serial RTU/ASCII (POSIX)
 - **Swift 6.2** — Typed throws, `Span<UInt8>` parsing, `Mutex` request serialization
-- **Protocol Compliant** — Validated against pymodbus reference server
+- **Protocol Compliant** — Test vectors cross-checked against pymodbus
 - **Observability** — swift-log, swift-metrics, ServiceLifecycle integration
 
 ## Modules
@@ -266,7 +266,7 @@ Test thoroughly with your specific hardware before enabling in production.
 ## Documentation
 
 - [Architecture](docs/architecture.md) — Module structure and design
-- [Testing Guide](docs/testing.md) — Running tests with Docker
+- [Testing Guide](docs/testing.md) — Running tests
 
 ## Testing
 
@@ -280,8 +280,6 @@ See [Testing Guide](docs/testing.md) for detailed instructions.
 # Install SwiftFormat
 brew install swiftformat
 
-# Install pre-commit hook (runs SwiftFormat on staged files)
-./Scripts/install-hooks.sh
 ```
 
 ### Code Style
