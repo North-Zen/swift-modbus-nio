@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Petro Rovenskyi
 // Modified by North-Zen contributors (fork): inbox + cancellable, timed wait instead of a single promise
-// installed after the send; see FORK.md.
+// installed after the send; datagrams from other source addresses are discarded; see FORK.md.
 
 import NIOConcurrencyHelpers
 import NIOCore
@@ -19,6 +19,13 @@ final class NIOUDPResponseHandler: ChannelInboundHandler, @unchecked Sendable {
 
     typealias InboundIn = AddressedEnvelope<ByteBuffer>
     typealias OutboundOut = AddressedEnvelope<ByteBuffer>
+
+    /// - Parameter expectedRemote: when set, datagrams from any other source address or port are discarded.
+    ///   The socket is unconnected, so without this check anyone who can reach the ephemeral port and guess the
+    ///   transaction id could answer in the device's place.
+    init(expectedRemote: SocketAddress? = nil) {
+        self.expectedRemote = expectedRemote
+    }
 
     /// Maximum datagrams kept while nobody waits (oldest dropped first).
     static let inboxLimit = 32
@@ -60,6 +67,9 @@ final class NIOUDPResponseHandler: ChannelInboundHandler, @unchecked Sendable {
 
     func channelRead(context _: ChannelHandlerContext, data: NIOAny) {
         let envelope = unwrapInboundIn(data)
+        if let expectedRemote, envelope.remoteAddress != expectedRemote {
+            return // not from the device we talk to
+        }
         var buffer = envelope.data
 
         guard let bytes = buffer.readBytes(length: buffer.readableBytes) else {
@@ -90,6 +100,7 @@ final class NIOUDPResponseHandler: ChannelInboundHandler, @unchecked Sendable {
 
     // MARK: Private
 
+    private let expectedRemote: SocketAddress?
     private var inbox: [[UInt8]] = []
     private var waiter: (id: UInt64, promise: EventLoopPromise<[UInt8]>)?
     private var nextID: UInt64 = 0

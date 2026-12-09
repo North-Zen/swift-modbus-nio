@@ -16,7 +16,8 @@ final class PTYSlave: @unchecked Sendable {
     private var thread: Thread?
 
     /// `respond(index, frame)` returns the bytes to write back (nil: stay silent).
-    init(respond: @escaping @Sendable (Int, [UInt8]) -> [UInt8]?) throws {
+    /// `drain: false` never reads the master side, so the slave side's output buffer fills up (a stuck device).
+    init(drain: Bool = true, respond: @escaping @Sendable (Int, [UInt8]) -> [UInt8]?) throws {
         #if os(Linux)
         // glibc's posix_openpt family is not exported to Swift: use /dev/ptmx and the Linux ioctls directly
         // (TIOCSPTLCK = 0x40045431, TIOCGPTN = 0x80045430, identical on x86_64 and aarch64).
@@ -55,7 +56,7 @@ final class PTYSlave: @unchecked Sendable {
             }
         }
         thread = t
-        t.start()
+        if drain { t.start() }
     }
 
     enum PTYError: Error { case unavailable }
@@ -89,6 +90,44 @@ struct PTYTests {
             serialConfiguration: SerialConfiguration(
                 port: path, baudRate: .b9600, parity: .none, stopBits: .one, dataBits: .eight, timeout: timeout),
             retries: 0)
+    }
+
+    @Test("write() to a port nobody drains throws .writeTimeout within the deadline instead of blocking")
+    func writeTimesOutWhenOutputIsStuck() async throws {
+        let slave = try PTYSlave(drain: false) { _, _ in nil }
+        defer { slave.shutdown() }
+        let port = POSIXSerialPort(path: slave.slavePath)
+        try await port.open(configuration: SerialConfiguration(
+            port: slave.slavePath, baudRate: .b9600, parity: .none, stopBits: .one, dataBits: .eight,
+            timeout: .milliseconds(500)))
+        let start = ContinuousClock.now
+        let outcome = await withTaskGroup(of: String.self) { group in
+            group.addTask {
+                do { try await port.write([UInt8](repeating: 0x55, count: 4_000_000), timeout: .milliseconds(500)); return "ok" }
+                catch { return "\(error)" }
+            }
+            group.addTask { try? await Task.sleep(for: .seconds(8)); return "HANG" }
+            let first = await group.next() ?? "none"
+            group.cancelAll()
+            return first
+        }
+        #expect(outcome == "writeTimeout")
+        #expect(ContinuousClock.now - start < .seconds(3))
+        await port.close()
+    }
+
+    @Test("write() restores blocking mode and still delivers a normal frame")
+    func writeRestoresFlags() async throws {
+        let slave = try PTYSlave { _, f in PTYSlave.standard(f) }
+        defer { slave.shutdown() }
+        let port = POSIXSerialPort(path: slave.slavePath)
+        try await port.open(configuration: SerialConfiguration(
+            port: slave.slavePath, baudRate: .b9600, parity: .none, stopBits: .one, dataBits: .eight,
+            timeout: .milliseconds(500)))
+        try await port.write(appendModbusCRC([1, 3, 0, 10, 0, 1]), timeout: .seconds(1))
+        let reply = try await port.read(maxBytes: 64, timeout: .seconds(1))
+        #expect(reply.count >= 5)
+        await port.close()
     }
 
     @Test("FC03 round-trips through the POSIX port")

@@ -54,7 +54,7 @@ public final class NIOUDPTransport: UDPTransport, @unchecked Sendable {
             let remoteAddr = try SocketAddress(ipAddress: configuration.host, port: configuration.port)
             _remoteAddress.withLock { $0 = remoteAddr }
 
-            let handler = NIOUDPResponseHandler()
+            let handler = NIOUDPResponseHandler(expectedRemote: remoteAddr)
 
             let bootstrap = DatagramBootstrap(group: eventLoopGroup)
                 .channelOption(.socketOption(.so_reuseaddr), value: 1)

@@ -16,16 +16,25 @@ final class UDPTestSlave: @unchecked Sendable {
 
     let port: Int
     private let channel: Channel
+    private let spoofer: Channel?
     private let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
 
-    init(respond: @escaping @Sendable (Int, [UInt8]) -> Action) async throws {
+    /// - Parameter spoof: when true, every request is first answered from a *second* socket (different source port)
+    ///   with a frame whose last data byte is flipped, then the real reply follows from the slave's own socket.
+    init(spoof: Bool = false, respond: @escaping @Sendable (Int, [UInt8]) -> Action) async throws {
+        if spoof {
+            spoofer = try await DatagramBootstrap(group: group).bind(host: "127.0.0.1", port: 0).get()
+        } else {
+            spoofer = nil
+        }
         channel = try await DatagramBootstrap(group: group)
-            .channelInitializer { ch in ch.pipeline.addHandler(Handler(respond: respond)) }
+            .channelInitializer { [spoofer] ch in ch.pipeline.addHandler(Handler(respond: respond, spoofer: spoofer)) }
             .bind(host: "127.0.0.1", port: 0).get()
         port = channel.localAddress?.port ?? 0
     }
 
     func shutdown() async {
+        try? await spoofer?.close()
         try? await channel.close()
         try? await group.shutdownGracefully()
     }
@@ -33,14 +42,25 @@ final class UDPTestSlave: @unchecked Sendable {
     private final class Handler: ChannelInboundHandler, @unchecked Sendable {
         typealias InboundIn = AddressedEnvelope<ByteBuffer>
         let respond: @Sendable (Int, [UInt8]) -> Action
+        let spoofer: Channel?
         var count = 0
-        init(respond: @escaping @Sendable (Int, [UInt8]) -> Action) { self.respond = respond }
+        init(respond: @escaping @Sendable (Int, [UInt8]) -> Action, spoofer: Channel?) {
+            self.respond = respond
+            self.spoofer = spoofer
+        }
 
         func channelRead(context: ChannelHandlerContext, data: NIOAny) {
             var env = unwrapInboundIn(data)
             let frame = env.data.readBytes(length: env.data.readableBytes) ?? []
             count += 1
             guard case let .reply(bytes, after) = respond(count, frame) else { return }
+            if let spoofer {
+                var fake = bytes
+                fake[fake.count - 1] ^= 0xFF
+                var fb = spoofer.allocator.buffer(capacity: fake.count)
+                fb.writeBytes(fake)
+                spoofer.writeAndFlush(AddressedEnvelope(remoteAddress: env.remoteAddress, data: fb), promise: nil)
+            }
             let ns = after.components.seconds * 1_000_000_000 + after.components.attoseconds / 1_000_000_000
             let remote = env.remoteAddress
             let bound = NIOLoopBound(context, eventLoop: context.eventLoop)
@@ -80,6 +100,19 @@ struct UDPClientSocketTests {
         try await c.connect()
         await #expect(throws: ModbusClientError.self) {
             _ = try await c.readHoldingRegisters(address: 2000, count: 1, unitId: 1)
+        }
+        await c.close()
+        await slave.shutdown()
+    }
+
+    @Test("A datagram from another source port is discarded; the device's own reply is used")
+    func spoofedSourceIsIgnored() async throws {
+        let slave = try await UDPTestSlave(spoof: true) { _, f in .reply(TestSlave.standard(f), after: .milliseconds(100)) }
+        let c = client(slave)
+        try await c.connect()
+        for i in 0..<5 as Range<UInt16> {
+            let r = try await c.readHoldingRegisters(address: i * 4, count: 2, unitId: 1)
+            #expect(r.registers == [i * 4, i * 4 + 1])
         }
         await c.close()
         await slave.shutdown()

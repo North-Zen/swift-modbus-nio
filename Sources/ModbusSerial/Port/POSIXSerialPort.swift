@@ -169,15 +169,32 @@ public final class POSIXSerialPort: SerialPort, @unchecked Sendable {
 
     /// Writes bytes to the serial port.
     ///
+    /// The descriptor is switched to non-blocking for the duration of the call. When the output buffer is full
+    /// (stuck device, flow control, nobody reading the other end) the call waits in `poll(POLLOUT)` until the
+    /// deadline and then throws `.writeTimeout`; a blocking `write(2)` would pin the thread for as long as the
+    /// device stays stuck. The caller's descriptor flags are restored before returning.
+    ///
     /// - Parameters:
     ///   - bytes: Bytes to write
-    ///   - timeout: Write timeout (currently not enforced at OS level)
-    /// - Throws: `SerialPortError` on failure
-    public func write(_ bytes: [UInt8], timeout _: Duration) async throws(SerialPortError) {
+    ///   - timeout: Total time allowed for the whole write
+    /// - Throws: `SerialPortError.writeTimeout` when the deadline passes before all bytes are accepted
+    public func write(_ bytes: [UInt8], timeout: Duration) async throws(SerialPortError) {
         guard fileDescriptor >= 0 else {
             throw .notOpen
         }
+        let fd = fileDescriptor
 
+        let originalFlags = fcntl(fd, F_GETFL)
+        if originalFlags >= 0, originalFlags & O_NONBLOCK == 0 {
+            _ = fcntl(fd, F_SETFL, originalFlags | O_NONBLOCK)
+        }
+        defer {
+            if originalFlags >= 0, originalFlags & O_NONBLOCK == 0 {
+                _ = fcntl(fd, F_SETFL, originalFlags)
+            }
+        }
+
+        let deadline = ContinuousClock.now + timeout
         var totalWritten = 0
         let count = bytes.count
 
@@ -185,18 +202,25 @@ public final class POSIXSerialPort: SerialPort, @unchecked Sendable {
             let remaining = count - totalWritten
             let result = bytes.withUnsafeBufferPointer { ptr in
                 guard let base = ptr.baseAddress else { errno = EINVAL; return -1 }
-                return writeToFD(fileDescriptor, base + totalWritten, remaining)
+                return writeToFD(fd, base + totalWritten, remaining)
             }
 
             if result < 0 {
                 let err = errno
                 if err == EINTR {
-                    // Interrupted by signal - retry
                     continue
                 }
                 if err == EAGAIN || err == EWOULDBLOCK {
-                    // Would block - yield and retry
-                    await Task.yield()
+                    let left = deadline - ContinuousClock.now
+                    let leftNanos = left.components.seconds * 1_000_000_000 + left.components.attoseconds / 1_000_000_000
+                    guard leftNanos > 0 else {
+                        throw .writeTimeout
+                    }
+                    let ms = Int32(min(Int64(Int32.max), (leftNanos + 999_999) / 1_000_000))
+                    var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+                    if poll(&pfd, 1, ms) < 0, errno != EINTR {
+                        throw .writeFailed(errno: errno)
+                    }
                     continue
                 }
                 throw .writeFailed(errno: err)

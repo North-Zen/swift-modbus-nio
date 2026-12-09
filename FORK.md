@@ -68,6 +68,21 @@ Second round (this branch `north-zen/fix-total`; commit subjects, in order; labe
    was not available, so GitHub has not run it. The upstream SwiftFormat and macOS jobs were dropped (fork code is not
    SwiftFormat-clean; no macOS runner used).
 
+Third round:
+
+17. `fix(ModbusKit): UDP ignores datagrams from other source addresses`. The socket is unconnected, so any host that could
+   reach the ephemeral port and guess the transaction id could answer in the device's place. `NIOUDPResponseHandler` now
+   takes the device address and drops everything else. **Terukur**: a test slave that answers first from a second socket
+   (different port, last data byte flipped) and then from the real one; the client returns the real values.
+   Behaviour change: a device that replies from a different port than it was addressed on (NAT-style or multi-homed
+   setups) is no longer accepted (**Penilaian**: rare for Modbus/UDP, which replies from the same endpoint).
+18. `fix(ModbusSerial): write() has a deadline`. The descriptor is blocking, so `write(2)` on a full output buffer pinned the
+   thread, and `timeout:` was ignored. `write` now switches to non-blocking for the call, waits in `poll(POLLOUT)` and
+   throws `.writeTimeout` at the deadline; the flags are restored afterwards. **Terukur** (pty, Linux): writing 4 MB to a
+   pty whose master is never read throws `.writeTimeout` in about 0.6 s with a 500 ms deadline; a normal frame still
+   round-trips. Not measured: the same test against the old code (it hung for more than 20 minutes and was killed, but
+   which of the two new tests hung was not isolated). Real RS-485 hardware: untested.
+
 API compatibility for the gateway (ModbusKit TCP, FC03/FC06): no signature changed. Behaviour changes: item 8 (range
 rejection), item 12 (reconnects), item 10 (UDP only). Item 14 changes only the manifest name.
 
@@ -82,6 +97,11 @@ rejection), item 12 (reconnects), item 10 (UDP only). Item 14 changes only the m
 | New 6.4-only diagnostics | n/a | none found: the unique warning set was identical on both before the cleanup |
 | ResponseHandler suites, consecutive runs | 6.2: 60 of 60 ok, 0 hangs (final tree) plus 100 of 100 ok on the fix commit (before the fix: 3 hangs in 30) | 6.4.3: 60 of 60 ok, 0 hangs (final tree) |
 
+Third round (items 17-18), Linux aarch64, swift:6.2: 729 tests, 727 passed. The two failures are environmental:
+`TCPClientTests` "Connect to non-existent host" and `ModbusTLSClientTests` "Connection to invalid host" expect `192.0.2.1`
+(TEST-NET-1) to be unreachable, but in this podman VM a TCP connect to 192.0.2.1:502 and :802 succeeds (**Terukur**, bash
+`/dev/tcp`). The code under test was not changed; the same tests passed in the earlier run on this VM.
+
 Before the fixes (baseline, `020f5ff`): 6.2: 776 tests, 73 issues (the pymodbus integration tests *fail*, they do not skip,
 when no Docker server is up); 6.4.3: the first full run hung (5+ minutes at 0.2 % CPU in the ResponseHandler suites, killed).
 Throughput numbers are not part of this: the podman machine is shared. macOS, x86_64 and iOS are untested.
@@ -91,13 +111,9 @@ Throughput numbers are not part of this: the podman machine is shared. macOS, x8
 - **No pymodbus (or other third-party) interop tests** any more (see Repository policy). A real loss: only what we script is tested.
 - **TLS**: certificate verification, mTLS and TLS alerts are no longer exercised (they were only tested through the removed
   Docker server). The scripted TLS tests use `.makeInsecureClientConfiguration()`. Reconnect-after-drop has no TLS-specific test.
-- **UDP**: the socket is unconnected and accepts datagrams from any source address; a stray or spoofed datagram with a
-  matching transaction id would be accepted (**Terverifikasi dari source**; **Penilaian**: relevant on untrusted networks only;
-  fixing it needs the remote address check in the handler).
-- **POSIX serial**: `read` is a blocking `read(2)` with VTIME on the actor's thread, and `write` spins on EAGAIN with no
-  timeout (`timeout:` is ignored on write; both **Terverifikasi dari source**). A stuck device can pin a thread.
-  Not changed: a redesign (poll/DispatchSource) is bigger than a fix and needs hardware to validate.
-  The pty tests cover the Linux termios path only; the macOS `posix_openpt` branch of the test helper was not run.
+- **POSIX serial**: `read` is still a blocking `read(2)` with VTIME on the actor's thread (bounded by the timeout, at most
+  25.5 s, **Terverifikasi dari source**); `write` is bounded since item 18. The pty tests cover the Linux termios path
+  only; the macOS `posix_openpt` branch of the test helper was not run.
 - **ModbusCore public builders** (`buildWriteMultipleRegistersPDU`, RTU/ASCII equivalents, FC 0x17) trap on integer
   overflow (`UInt8(values.count * 2)`) if a caller passes more than the protocol limit directly. The clients validate
   first, so client users are safe; direct users of ModbusCore are not (**Terverifikasi dari source**; fixing means a
