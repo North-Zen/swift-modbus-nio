@@ -469,6 +469,7 @@ public final class ModbusUDPClient: ModbusClient, @unchecked Sendable {
     private let logger: Logger?
     private let metrics: ModbusMetrics?
     private let transactionIdGenerator: TransactionIdGenerator
+    private let gate = FIFOGate()
 
     // MARK: - Internal Request Handling
 
@@ -500,6 +501,11 @@ public final class ModbusUDPClient: ModbusClient, @unchecked Sendable {
         pdu: [UInt8],
         unitId: UInt8,
     ) async throws(ModbusClientError) -> [UInt8] {
+        // North-Zen fork: one request on the wire at a time (FIFO, cancellable). Concurrent callers used to share the
+        // transport's single response slot.
+        do { try await gate.acquire() } catch { throw .ioError("request cancelled while queued") }
+        defer { gate.release() }
+
         // Auto-bind if not bound
         if !transport.isBound {
             try await connect()
@@ -517,39 +523,48 @@ public final class ModbusUDPClient: ModbusClient, @unchecked Sendable {
             throw .ioError("UDP send failed: \(error)")
         }
 
-        // Wait for response with timeout
+        // Wait for the response with this transaction id. Datagrams with another transaction id (late replies to
+        // earlier, timed-out requests) are discarded; the overall wait stays bounded by `configuration.timeout`.
         let startTime = ContinuousClock.now
-        let responseBytes: [UInt8]
-        do {
-            responseBytes = try await transport.receive(timeout: configuration.timeout)
-        } catch {
-            switch error {
-            case .timeout:
-                throw ModbusClientError.timeout
-            case .notBound:
-                throw ModbusClientError.notConnected
-            default:
-                throw ModbusClientError.ioError("\(error)")
+        let deadline = startTime + configuration.timeout
+        while true {
+            let remaining = deadline - ContinuousClock.now
+            guard remaining > .zero else { throw ModbusClientError.timeout }
+
+            let responseBytes: [UInt8]
+            do {
+                responseBytes = try await transport.receive(timeout: remaining)
+            } catch {
+                switch error {
+                case .timeout:
+                    throw ModbusClientError.timeout
+                case .notBound:
+                    throw ModbusClientError.notConnected
+                default:
+                    throw ModbusClientError.ioError("\(error)")
+                }
             }
-        }
 
-        let duration = ContinuousClock.now - startTime
-        if let fc = pdu.first {
-            metrics?.recordRequest(functionCode: fc, duration: duration)
-        }
+            logger?.trace("RX UDP: \(responseBytes.hexString)")
 
-        logger?.trace("RX UDP: \(responseBytes.hexString)")
-
-        // Parse MBAP and validate
-        do {
-            let (_, responsePDU) = try parseModbusTCPADU(
-                responseBytes,
-                expectedTransactionId: transactionId,
-                expectedUnitId: unitId,
-            )
-            return responsePDU
-        } catch {
-            throw mapMBAPError(error)
+            // Parse MBAP and validate
+            do {
+                let (_, responsePDU) = try parseModbusTCPADU(
+                    responseBytes,
+                    expectedTransactionId: transactionId,
+                    expectedUnitId: unitId,
+                )
+                if let fc = pdu.first {
+                    metrics?.recordRequest(functionCode: fc, duration: ContinuousClock.now - startTime)
+                }
+                return responsePDU
+            } catch {
+                if case let .transactionIdMismatch(expected, got) = error {
+                    logger?.debug("UDP: discarding stale response (transaction id \(got), expected \(expected))")
+                    continue
+                }
+                throw mapMBAPError(error)
+            }
         }
     }
 

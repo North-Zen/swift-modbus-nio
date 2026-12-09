@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Petro Rovenskyi
+// Modified by North-Zen contributors (fork): see FORK.md
 
 import NIOCore
 import NIOPosix
@@ -124,31 +125,14 @@ public final class NIOUDPTransport: UDPTransport, @unchecked Sendable {
             throw .notBound
         }
 
-        // Prepare handler for response
-        handler.prepareForResponse(eventLoop: ch.eventLoop)
-
-        // Wait for response with timeout
         do {
-            return try await withThrowingTaskGroup(of: [UInt8].self) { group in
-                group.addTask {
-                    try await handler.waitForResponse()
-                }
-
-                group.addTask {
-                    try await Task.sleep(for: timeout)
-                    throw UDPTransportError.timeout
-                }
-
-                guard let result = try await group.next() else {
-                    throw UDPTransportError.timeout
-                }
-                group.cancelAll()
-                return result
-            }
+            return try await handler.receive(on: ch.eventLoop, timeout: timeout)
         } catch let error as UDPTransportError {
             throw error
+        } catch is CancellationError {
+            throw .receiveFailed("cancelled")
         } catch {
-            throw .timeout
+            throw .receiveFailed("\(error)")
         }
     }
 
