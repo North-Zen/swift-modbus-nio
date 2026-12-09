@@ -1,5 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Petro Rovenskyi
+// Modified by North-Zen contributors (fork): see FORK.md
+
+#if canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#elseif canImport(Darwin)
+    import Darwin.C
+#elseif canImport(Android)
+    import Android
+#endif
 
 // MARK: - SerialPortActor
 
@@ -79,6 +90,10 @@ public actor SerialPortActor {
         interFrameDelay: Duration,
         handleLocalEcho: Bool = false,
     ) async throws(SerialPortError) -> [UInt8] {
+        // North-Zen fork: the actor is reentrant at every await below; hold the line for the whole transaction.
+        do { try await gate.acquire() } catch { throw .readFailed(errno: ECANCELED) }
+        defer { gate.release() }
+
         // 1. Flush stale data
         try await port.flush()
 
@@ -144,6 +159,7 @@ public actor SerialPortActor {
     // MARK: Private
 
     private let port: any SerialPort
+    private let gate = SerialGate()
 
     /// Reads until T3.5 silence.
     private func readResponse(
