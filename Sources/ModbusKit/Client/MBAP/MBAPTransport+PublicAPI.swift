@@ -42,6 +42,7 @@ extension ModbusTCPClient {
     }
 }
 
+#if TLS
 /// Device Identification support for ModbusTLSClient.
 ///
 /// Reads identification and description info from a remote device.
@@ -78,6 +79,7 @@ extension ModbusTLSClient {
         try await readDeviceIdentification(readCode: readCode, objectId: objectId, unitId: 1)
     }
 }
+#endif // TLS
 
 // MARK: - ModbusTCPClient + Service
 
@@ -117,6 +119,7 @@ extension ModbusTCPClient: Service {
 
 // MARK: - ModbusTLSClient + Service
 
+#if TLS
 /// Service protocol conformance for ModbusTLSClient.
 ///
 /// When used with `ServiceGroup`, the client will automatically close
@@ -150,3 +153,4 @@ extension ModbusTLSClient: Service {
         await close()
     }
 }
+#endif // TLS

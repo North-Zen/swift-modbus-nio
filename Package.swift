@@ -5,21 +5,27 @@ import PackageDescription
 let package = Package(
     name: "modbus-swift",
     platforms: [
-        .macOS(.v26),
-        .iOS(.v26),
-        .macCatalyst(.v26),
-        .tvOS(.v26),
-        .watchOS(.v26),
-        .visionOS(.v26),
+        .macOS(.v15),
+        .iOS(.v18),
+        .macCatalyst(.v18),
+        .tvOS(.v18),
+        .watchOS(.v11),
+        .visionOS(.v2),
     ],
     products: [
         .library(name: "ModbusCore", targets: ["ModbusCore"]),
         .library(name: "ModbusKit", targets: ["ModbusKit"]),
         .library(name: "ModbusSerial", targets: ["ModbusSerial"]),
     ],
+    // North-Zen fork: TLS (and with it swift-nio-ssl) is a trait. Default is ON, as upstream; a TCP-only consumer
+    // writes `.package(url: ..., traits: [])`.
+    traits: [
+        .trait(name: "TLS", description: "Modbus/TCP over TLS (pulls swift-nio-ssl)"),
+        .default(enabledTraits: ["TLS"]),
+    ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.91.0"),
-        .package(url: "https://github.com/apple/swift-nio-ssl.git", from: "2.36.0"),
+        .package(url: "https://github.com/apple/swift-nio-ssl.git", from: "2.36.0"),   // only linked with the TLS trait
         .package(url: "https://github.com/apple/swift-log.git", from: "1.7.1"),
         .package(url: "https://github.com/apple/swift-metrics.git", from: "2.7.1"),
         .package(url: "https://github.com/swift-server/swift-service-lifecycle.git", from: "2.9.1"),
@@ -39,7 +45,7 @@ let package = Package(
                 "ModbusCore",
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOPosix", package: "swift-nio"),
-                .product(name: "NIOSSL", package: "swift-nio-ssl"),
+                .product(name: "NIOSSL", package: "swift-nio-ssl", condition: .when(traits: ["TLS"])),
                 .product(name: "Logging", package: "swift-log"),
                 .product(name: "Metrics", package: "swift-metrics"),
                 .product(name: "ServiceLifecycle", package: "swift-service-lifecycle"),

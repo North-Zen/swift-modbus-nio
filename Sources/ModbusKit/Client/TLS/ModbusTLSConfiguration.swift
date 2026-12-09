@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Petro Rovenskyi
 
+#if TLS   // North-Zen fork: gated by the `TLS` package trait (see FORK.md)
+
 import NIOSSL
 
 // MARK: - ModbusTLSConfiguration
@@ -199,3 +201,5 @@ public struct ModbusTLSConfiguration: Sendable {
 /// Per MODBUS/TCP Security Protocol Specification:
 /// "The Modbus/TCP Security protocol is registered under port 802."
 public let ModbusTLSDefaultPort = 802
+
+#endif // TLS

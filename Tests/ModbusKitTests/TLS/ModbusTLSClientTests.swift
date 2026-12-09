@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Petro Rovenskyi
 
+#if TLS   // North-Zen fork: gated by the `TLS` package trait (see FORK.md)
+
 @testable import ModbusKit
 import Testing
 
@@ -114,3 +116,5 @@ struct ModbusTLSClientTests {
         #expect(client.configuration.retries == 3)
     }
 }
+
+#endif // TLS
