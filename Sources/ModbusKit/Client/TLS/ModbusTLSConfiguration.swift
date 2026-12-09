@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Petro Rovenskyi
+// Modified by North-Zen contributors (fork): see FORK.md
 
 #if TLS   // North-Zen fork: gated by the `TLS` package trait (see FORK.md)
 
