@@ -1,9 +1,10 @@
 // swift-tools-version: 6.2
+// Modified by North-Zen contributors (fork): package name is swift-modbus-nio, see FORK.md
 
 import PackageDescription
 
 let package = Package(
-    name: "modbus-swift",
+    name: "swift-modbus-nio",
     platforms: [
         .macOS(.v15),
         .iOS(.v18),
