@@ -23,3 +23,10 @@ but a source review and socket-level tests found defects that matter for a gatew
 - `address + count > 65536` is not rejected locally (the device answers illegal data address).
 - UDP and Serial clients have no socket-level tests added here. TLS client untouched except for the trait gate.
 - Upstream reference tests need the pymodbus Docker server (`docker-compose.yml`); not run here.
+5. `perf(ModbusKit)`: per-request timeout is a one-shot event-loop task (was a task group + `Task.sleep` per request), and the
+   response handler is looked up once per connection. Non-`ModbusClientError` failures (decoder error, dropped channel) now surface
+   as `.ioError` instead of being reported as `.timeout`.
+
+## Known upstream flake
+`ModbusResponseHandler` tests (`--filter ResponseHandlerTests`) hang intermittently (3 of 25 runs on unmodified upstream 1.0.2,
+5 of 25 on this fork; Linux aarch64, Swift 6.2.4). Cause not found; the hang is in the test process, not in the product code path used by the gateway.

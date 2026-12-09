@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Petro Rovenskyi
+// Modified by North-Zen contributors (fork): see FORK.md
 
 import NIOConcurrencyHelpers
 import NIOCore
@@ -189,6 +190,14 @@ final class ModbusResponseHandler: ChannelInboundHandler, @unchecked Sendable {
         lock.unlock()
 
         removed?.fail(CancellationError())
+    }
+
+    /// Fails a pending request with `error` if it is still registered (used by the timeout timer).
+    func failRequest(transactionId: UInt16, error: any Error) {
+        lock.lock()
+        let removed = pendingRequests?.removeValue(forKey: transactionId)
+        lock.unlock()
+        removed?.fail(error)
     }
 
     // MARK: Private

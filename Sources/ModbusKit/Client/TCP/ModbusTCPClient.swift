@@ -84,6 +84,7 @@ public final class ModbusTCPClient: ModbusClient, MBAPTransport, @unchecked Send
         transactionIdGenerator = TransactionIdGenerator()
         _state = Mutex(.disconnected)
         _channel = Mutex(nil)
+        _handler = Mutex(nil)
         _lastActivity = Mutex(ContinuousClock.now)
         _idleTimerTask = Mutex(nil)
         _currentReconnectDelay = Mutex(nil)
@@ -103,6 +104,7 @@ public final class ModbusTCPClient: ModbusClient, MBAPTransport, @unchecked Send
         transactionIdGenerator = TransactionIdGenerator()
         _state = Mutex(.disconnected)
         _channel = Mutex(nil)
+        _handler = Mutex(nil)
         _lastActivity = Mutex(ContinuousClock.now)
         _idleTimerTask = Mutex(nil)
         _currentReconnectDelay = Mutex(nil)
@@ -214,6 +216,7 @@ public final class ModbusTCPClient: ModbusClient, MBAPTransport, @unchecked Send
                 port: configuration.port,
             ).get()
 
+            _handler.withLock { $0 = nil }
             _channel.withLock { $0 = newChannel }
             _state.withLock { $0 = .connected }
             recordActivity()
@@ -483,10 +486,15 @@ public final class ModbusTCPClient: ModbusClient, MBAPTransport, @unchecked Send
         transactionId: UInt16,
     ) async throws(ModbusClientError) -> [UInt8] {
         let handler: ModbusResponseHandler
-        do {
-            handler = try await channel.pipeline.handler(type: ModbusResponseHandler.self).get()
-        } catch {
-            throw .ioError("Handler not found: \(error)")
+        if let cached = _handler.withLock({ $0 }) {
+            handler = cached                       // fork: one pipeline lookup per connection, not per request
+        } else {
+            do {
+                handler = try await channel.pipeline.handler(type: ModbusResponseHandler.self).get()
+                _handler.withLock { $0 = handler }
+            } catch {
+                throw .ioError("Handler not found: \(error)")
+            }
         }
 
         let eventLoop = channel.eventLoop
@@ -529,6 +537,7 @@ public final class ModbusTCPClient: ModbusClient, MBAPTransport, @unchecked Send
             transactionId: transactionId,
             handler: handler,
             timeout: timeout,
+            eventLoop: eventLoop,
         )
     }
 
@@ -615,6 +624,7 @@ public final class ModbusTCPClient: ModbusClient, MBAPTransport, @unchecked Send
     private let transactionIdGenerator: TransactionIdGenerator
     private let _state: Mutex<ConnectionState>
     private let _channel: Mutex<Channel?>
+    private let _handler: Mutex<ModbusResponseHandler?>
     private let _lastActivity: Mutex<ContinuousClock.Instant>
     private let _idleTimerTask: Mutex<Task<Void, Never>?>
     private let _currentReconnectDelay: Mutex<Duration?>
@@ -651,48 +661,40 @@ public final class ModbusTCPClient: ModbusClient, MBAPTransport, @unchecked Send
         }
     }
 
-    /// Waits for specific Transaction ID response in pipelining mode.
+    /// Waits for the response with this Transaction ID.
+    ///
+    /// North-Zen fork: the timeout is a one-shot task on the channel's event loop (upstream raced two child
+    /// tasks per request: a task group plus `Task.sleep`), and task cancellation removes the pending entry.
     private func waitForPipeliningResponse(
         promise: EventLoopPromise<[UInt8]>,
         transactionId: UInt16,
         handler: ModbusResponseHandler,
         timeout: Duration,
+        eventLoop: EventLoop,
     ) async throws(ModbusClientError) -> [UInt8] {
+        let nanos = timeout.components.seconds * 1_000_000_000 + timeout.components.attoseconds / 1_000_000_000
+        let timer = eventLoop.scheduleTask(in: .nanoseconds(nanos)) {
+            handler.failRequest(transactionId: transactionId, error: ModbusClientError.timeout)
+        }
+        defer { timer.cancel() }
         do {
-            return try await withThrowingTaskGroup(of: [UInt8].self) { group in
-                group.addTask {
-                    try await promise.futureResult.get()
-                }
-
-                group.addTask {
-                    try await Task.sleep(for: timeout)
-                    throw ModbusClientError.timeout
-                }
-
-                do {
-                    guard let result = try await group.next() else {
-                        handler.cancelRequest(transactionId: transactionId)
-                        metrics?.recordPipeliningTimeout()
-                        metrics?.recordPipeliningPendingRequests(handler.pendingCount)
-                        throw ModbusClientError.timeout
-                    }
-                    group.cancelAll()
-                    metrics?.recordPipeliningPendingRequests(handler.pendingCount)
-                    return result
-                } catch {
-                    // Cancel pending request on timeout or error
-                    handler.cancelRequest(transactionId: transactionId)
-                    if case ModbusClientError.timeout = error {
-                        metrics?.recordPipeliningTimeout()
-                    }
-                    metrics?.recordPipeliningPendingRequests(handler.pendingCount)
-                    throw error
-                }
+            let result = try await withTaskCancellationHandler {
+                try await promise.futureResult.get()
+            } onCancel: {
+                handler.cancelRequest(transactionId: transactionId)
             }
-        } catch let error as ModbusClientError {
-            throw error
+            metrics?.recordPipeliningPendingRequests(handler.pendingCount)
+            return result
         } catch {
-            throw .timeout
+            handler.cancelRequest(transactionId: transactionId)
+            if let modbusError = error as? ModbusClientError {
+                if case .timeout = modbusError { metrics?.recordPipeliningTimeout() }
+                metrics?.recordPipeliningPendingRequests(handler.pendingCount)
+                throw modbusError
+            }
+            metrics?.recordPipeliningPendingRequests(handler.pendingCount)
+            if error is CancellationError { throw .ioError("request cancelled") }
+            throw .ioError("\(error)")
         }
     }
 
