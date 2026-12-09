@@ -234,10 +234,9 @@ public final class ModbusTLSClient: ModbusClient, MBAPTransport, @unchecked Send
                         return channel.eventLoop.makeFailedFuture(error)
                     }
 
-                    // Select handler mode based on pipelining configuration
-                    let handlerMode: ModbusResponseHandler.Mode = pipelining.isEnabled
-                        ? .pipelining(maxInFlight: pipelining.maxInFlight)
-                        : .serial
+                    // North-Zen fork: always match by transaction id; "serial" mode is a FIFO gate in `sendRequest`
+                    // (the upstream single-promise serial handler mismatched concurrent callers, see FORK.md).
+                    let handlerMode: ModbusResponseHandler.Mode = .pipelining(maxInFlight: pipelining.maxInFlight)
 
                     return channel.pipeline.addHandler(sslHandler).flatMap {
                         // Then Modbus handlers (same as TCP)
@@ -571,19 +570,11 @@ public final class ModbusTLSClient: ModbusClient, MBAPTransport, @unchecked Send
         }
     }
 
-    /// Sends request and waits for response with proper pipelining support.
+    /// Sends a request and waits for the response with the same transaction ID.
     ///
-    /// **Serial mode:**
-    /// 1. Write data to channel
-    /// 2. Wait for next response
-    ///
-    /// **Pipelining mode:**
-    /// 1. Register promise with Transaction ID (before write!)
-    /// 2. Write data to channel
-    /// 3. Wait for promise resolution
-    ///
-    /// The ordering in pipelining mode is critical: the promise must be registered
-    /// before the write, because the response may arrive before the await point.
+    /// North-Zen fork: serial mode (default) takes a FIFO gate so only one request is on the wire at a time; the
+    /// pending entry is registered before the write; every response is matched by transaction ID. Pipelining mode
+    /// skips the gate and allows up to `maxInFlight` requests.
     func sendRequest(
         channel: Channel,
         data: ByteBuffer,
@@ -603,51 +594,41 @@ public final class ModbusTLSClient: ModbusClient, MBAPTransport, @unchecked Send
             ? configuration.pipelining.requestTimeout
             : configuration.timeout
 
-        switch handler.mode {
-        case .serial:
-            // Serial mode: write first, then wait
-            do {
-                try await channel.writeAndFlush(data)
-                recordActivity()
-            } catch {
-                throw .ioError("Write failed: \(error)")
-            }
-
-            return try await waitForSerialResponse(handler: handler, eventLoop: eventLoop, timeout: timeout)
-
-        case .pipelining:
-            // Pipelining mode: register BEFORE write, then write, then wait
-            let promise = eventLoop.makePromise(of: [UInt8].self)
-
-            // Step 1: Register promise (throws if limit reached or ID in use)
-            do {
-                try handler.registerRequest(transactionId: transactionId, promise: promise)
-                metrics?.recordPipeliningPendingRequests(handler.pendingCount)
-            } catch {
-                if case .tooManyPendingRequests = error {
-                    metrics?.recordPipeliningBackpressure()
-                }
-                throw error
-            }
-
-            // Step 2: Write (if fails, cancel the registered promise)
-            do {
-                try await channel.writeAndFlush(data)
-                recordActivity()
-            } catch {
-                handler.cancelRequest(transactionId: transactionId)
-                metrics?.recordPipeliningPendingRequests(handler.pendingCount)
-                throw .ioError("Write failed: \(error)")
-            }
-
-            // Step 3: Wait for promise with timeout
-            return try await waitForPipeliningResponse(
-                promise: promise,
-                transactionId: transactionId,
-                handler: handler,
-                timeout: timeout,
-            )
+        // Serial mode: one request on the wire at a time (FIFO gate). Pipelining mode: up to maxInFlight, matched by id.
+        let serial = !configuration.pipelining.isEnabled
+        if serial {
+            do { try await serialGate.acquire() } catch { throw .ioError("request cancelled while queued") }
         }
+        defer { if serial { serialGate.release() } }
+
+        // Register BEFORE write: the response may arrive before the await point.
+        let promise = eventLoop.makePromise(of: [UInt8].self)
+        do {
+            try handler.registerRequest(transactionId: transactionId, promise: promise)
+            metrics?.recordPipeliningPendingRequests(handler.pendingCount)
+        } catch {
+            if case .tooManyPendingRequests = error {
+                metrics?.recordPipeliningBackpressure()
+            }
+            throw error
+        }
+
+        do {
+            try await channel.writeAndFlush(data)
+            recordActivity()
+        } catch {
+            handler.cancelRequest(transactionId: transactionId)
+            metrics?.recordPipeliningPendingRequests(handler.pendingCount)
+            throw .ioError("Write failed: \(error)")
+        }
+
+        return try await waitForPipeliningResponse(
+            promise: promise,
+            transactionId: transactionId,
+            handler: handler,
+            timeout: timeout,
+            eventLoop: eventLoop,
+        )
     }
 
     func mapMBAPError(_ error: MBAPError) -> ModbusClientError {
@@ -673,6 +654,7 @@ public final class ModbusTLSClient: ModbusClient, MBAPTransport, @unchecked Send
     // MARK: Private
 
     private let eventLoopGroup: EventLoopGroup
+    private let serialGate = FIFOGate()
     private let transactionIdGenerator: TransactionIdGenerator
     private let _state: Mutex<ConnectionState>
     private let _channel: Mutex<Channel?>
@@ -682,81 +664,45 @@ public final class ModbusTLSClient: ModbusClient, MBAPTransport, @unchecked Send
 
     // MARK: - Private Response Waiters
 
-    /// Waits for next response in serial mode.
-    private func waitForSerialResponse(
-        handler: ModbusResponseHandler,
-        eventLoop: EventLoop,
-        timeout: Duration,
-    ) async throws(ModbusClientError) -> [UInt8] {
-        do {
-            return try await withThrowingTaskGroup(of: [UInt8].self) { group in
-                group.addTask {
-                    try await handler.waitForResponse(on: eventLoop)
-                }
-
-                group.addTask {
-                    try await Task.sleep(for: timeout)
-                    throw ModbusClientError.timeout
-                }
-
-                guard let result = try await group.next() else {
-                    throw ModbusClientError.timeout
-                }
-                group.cancelAll()
-                return result
-            }
-        } catch let error as ModbusClientError {
-            throw error
-        } catch {
-            throw .timeout
-        }
-    }
-
-    /// Waits for specific Transaction ID response in pipelining mode.
+    /// Waits for the response with this Transaction ID.
+    ///
+    /// North-Zen fork: the timeout is a one-shot task on the channel's event loop (upstream raced two child
+    /// tasks per request: a task group plus `Task.sleep`), and task cancellation removes the pending entry.
     private func waitForPipeliningResponse(
         promise: EventLoopPromise<[UInt8]>,
         transactionId: UInt16,
         handler: ModbusResponseHandler,
         timeout: Duration,
+        eventLoop: EventLoop,
     ) async throws(ModbusClientError) -> [UInt8] {
+        let nanos = timeout.components.seconds * 1_000_000_000 + timeout.components.attoseconds / 1_000_000_000
+        let timer = eventLoop.scheduleTask(in: .nanoseconds(nanos)) {
+            handler.failRequest(transactionId: transactionId, error: ModbusClientError.timeout)
+        }
+        defer { timer.cancel() }
         do {
-            return try await withThrowingTaskGroup(of: [UInt8].self) { group in
-                group.addTask {
-                    try await promise.futureResult.get()
-                }
-
-                group.addTask {
-                    try await Task.sleep(for: timeout)
-                    throw ModbusClientError.timeout
-                }
-
-                do {
-                    guard let result = try await group.next() else {
-                        handler.cancelRequest(transactionId: transactionId)
-                        metrics?.recordPipeliningTimeout()
-                        metrics?.recordPipeliningPendingRequests(handler.pendingCount)
-                        throw ModbusClientError.timeout
-                    }
-                    group.cancelAll()
-                    metrics?.recordPipeliningPendingRequests(handler.pendingCount)
-                    return result
-                } catch {
-                    // Cancel pending request on timeout or error
-                    handler.cancelRequest(transactionId: transactionId)
-                    if case ModbusClientError.timeout = error {
-                        metrics?.recordPipeliningTimeout()
-                    }
-                    metrics?.recordPipeliningPendingRequests(handler.pendingCount)
-                    throw error
-                }
+            let result = try await withTaskCancellationHandler {
+                try await promise.futureResult.get()
+            } onCancel: {
+                handler.cancelRequest(transactionId: transactionId)
             }
-        } catch let error as ModbusClientError {
-            throw error
+            metrics?.recordPipeliningPendingRequests(handler.pendingCount)
+            return result
         } catch {
-            throw .timeout
+            handler.cancelRequest(transactionId: transactionId)
+            if let modbusError = error as? ModbusClientError {
+                if case .timeout = modbusError { metrics?.recordPipeliningTimeout() }
+                metrics?.recordPipeliningPendingRequests(handler.pendingCount)
+                throw modbusError
+            }
+            metrics?.recordPipeliningPendingRequests(handler.pendingCount)
+            if error is CancellationError { throw .ioError("request cancelled") }
+            throw .ioError("\(error)")
         }
     }
 
+    /// Resets the idle timer.
+    /// Reference: goburrow/modbus `time.AfterFunc(mb.IdleTimeout, mb.closeIdle)`
     private func resetIdleTimer() {
         guard let idleTimeout = configuration.idleTimeout else {
             return

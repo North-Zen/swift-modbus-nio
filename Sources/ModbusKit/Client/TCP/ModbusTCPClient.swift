@@ -655,36 +655,6 @@ public final class ModbusTCPClient: ModbusClient, MBAPTransport, @unchecked Send
 
     // MARK: - Private Response Waiters
 
-    /// Waits for next response in serial mode.
-    private func waitForSerialResponse(
-        handler: ModbusResponseHandler,
-        eventLoop: EventLoop,
-        timeout: Duration,
-    ) async throws(ModbusClientError) -> [UInt8] {
-        do {
-            return try await withThrowingTaskGroup(of: [UInt8].self) { group in
-                group.addTask {
-                    try await handler.waitForResponse(on: eventLoop)
-                }
-
-                group.addTask {
-                    try await Task.sleep(for: timeout)
-                    throw ModbusClientError.timeout
-                }
-
-                guard let result = try await group.next() else {
-                    throw ModbusClientError.timeout
-                }
-                group.cancelAll()
-                return result
-            }
-        } catch let error as ModbusClientError {
-            throw error
-        } catch {
-            throw .timeout
-        }
-    }
-
     /// Waits for the response with this Transaction ID.
     ///
     /// North-Zen fork: the timeout is a one-shot task on the channel's event loop (upstream raced two child

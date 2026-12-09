@@ -3,6 +3,9 @@
 
 import NIOCore
 import NIOPosix
+#if TLS
+import NIOSSL
+#endif
 @testable import ModbusKit
 
 /// A scriptable in-process Modbus/TCP slave on 127.0.0.1 for integration tests of the TCP client.
@@ -19,11 +22,23 @@ final class TestSlave: @unchecked Sendable {
     private let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
 
     /// `respond(index, frame)`: `index` counts requests on the connection from 1; `frame` is a full MBAP frame.
-    init(respond: @escaping @Sendable (Int, [UInt8]) -> Action) async throws {
+    #if TLS
+    typealias SSLContext = NIOSSLContext
+    #else
+    typealias SSLContext = Never
+    #endif
+
+    /// With `sslContext` the slave speaks Modbus/TLS (TLS trait only).
+    init(sslContext: SSLContext? = nil, respond: @escaping @Sendable (Int, [UInt8]) -> Action) async throws {
         channel = try await ServerBootstrap(group: group)
             .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
             .childChannelInitializer { ch in
-                ch.pipeline.addHandlers([ByteToMessageHandler(ModbusFrameDecoder()), SlaveHandler(respond: respond)])
+                var handlers: [any ChannelHandler] = []
+                #if TLS
+                if let sslContext { handlers.append(NIOSSLServerHandler(context: sslContext)) }
+                #endif
+                handlers += [ByteToMessageHandler(ModbusFrameDecoder()), SlaveHandler(respond: respond)]
+                return ch.pipeline.addHandlers(handlers)
             }
             .bind(host: "127.0.0.1", port: 0).get()
         port = channel.localAddress?.port ?? 0
