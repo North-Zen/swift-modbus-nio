@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2025 Petro Rovenskyi
+// Modified by North-Zen contributors (fork): flake fix, see FORK.md
 
 @testable import ModbusKit
 import NIOCore
@@ -334,6 +335,7 @@ struct ResponseHandlerAsyncTests {
         async let responseTask = handler.waitForResponse(on: channel.eventLoop)
 
         // Execute pending work on event loop
+        try await waitUntilPending(handler)
         await channel.testingEventLoop.run()
 
         // Deliver response through channel using writeInbound (recommended over fireChannelRead)
@@ -359,6 +361,7 @@ struct ResponseHandlerAsyncTests {
         async let responseTask = handler.waitForResponse(on: channel.eventLoop)
 
         // Run event loop
+        try await waitUntilPending(handler)
         await channel.testingEventLoop.run()
 
         // Deliver response using writeInbound (recommended over fireChannelRead)
@@ -391,6 +394,7 @@ struct ResponseHandlerAsyncTests {
         }()
 
         // Run event loop then fire inactive
+        try await waitUntilPending(handler)
         await channel.testingEventLoop.run()
         channel.pipeline.fireChannelInactive()
         await channel.testingEventLoop.run()
@@ -410,6 +414,7 @@ struct ResponseHandlerAsyncTests {
         }
 
         // Run event loop then close channel
+        try await waitUntilPending(handler)
         await channel.testingEventLoop.run()
         try await channel.close()
 
@@ -444,6 +449,7 @@ struct ResponseHandlerAsyncTests {
         }()
 
         // Fire error through pipeline
+        try await waitUntilPending(handler)
         await channel.testingEventLoop.run()
         let decoderError = ModbusFrameDecoderError.invalidProtocolId(0x1234)
         channel.pipeline.fireErrorCaught(decoderError)
@@ -469,6 +475,7 @@ struct ResponseHandlerAsyncTests {
             }
         }()
 
+        try await waitUntilPending(handler)
         await channel.testingEventLoop.run()
         channel.pipeline.fireErrorCaught(TestError())
         await channel.testingEventLoop.run()
@@ -489,6 +496,7 @@ struct ResponseHandlerAsyncTests {
         }
 
         // Cancel the task before response arrives
+        try await waitUntilPending(handler)
         await channel.testingEventLoop.run()
         task.cancel()
 
@@ -521,6 +529,7 @@ struct ResponseHandlerAsyncTests {
         async let responseTask = handler.waitForResponse(on: channel.eventLoop)
 
         // Run event loop and send actual expected response
+        try await waitUntilPending(handler)
         await channel.testingEventLoop.run()
         let expectedResponse: [UInt8] = [0x04, 0x02, 0x12, 0x34]
         try await channel.writeInbound(expectedResponse)

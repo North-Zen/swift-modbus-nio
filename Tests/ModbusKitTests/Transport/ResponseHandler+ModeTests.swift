@@ -46,6 +46,7 @@ struct ResponseHandlerModeTests {
         let expectedResponse: [UInt8] = [0x03, 0x04, 0x00, 0x01, 0x00, 0x02]
 
         async let responseTask = handler.waitForResponse(on: channel.eventLoop)
+        try await waitUntilPending(handler)
         await channel.testingEventLoop.run()
 
         try await channel.writeInbound(expectedResponse)
