@@ -1,3 +1,6 @@
+# North-Zen fork: Linux build and test on Swift 6.2 and 6.4.3 (official swift images) and a build without the TLS trait.
+# Replaces the upstream workflow: its Docker/pymodbus integration job went away with the non-Swift code (see FORK.md),
+# its SwiftFormat and macOS jobs are not run by this fork (fork code is not SwiftFormat-clean; no macOS runner tested).
 name: CI
 
 on:
@@ -11,78 +14,41 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  SWIFT_VERSION: '6.2'
-
 jobs:
-  # MARK: - Lint (SwiftFormat)
-
-  lint:
-    name: Lint
-    runs-on: macos-26
-    timeout-minutes: 5
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install SwiftFormat
-        run: brew install swiftformat
-
-      - name: SwiftFormat Check
-        run: swiftformat Sources Tests --lint
-
-  # MARK: - Build & Unit Tests (macOS with Xcode)
-
-  build-macos:
-    name: Build & Test (macOS 26)
-    runs-on: macos-26
-    timeout-minutes: 15
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Cache SPM
-        uses: actions/cache@v4
-        with:
-          path: .build
-          key: ${{ runner.os }}-spm-${{ github.repository }}-${{ hashFiles('Package.resolved') }}
-          restore-keys: |
-            ${{ runner.os }}-spm-${{ github.repository }}-
-
-      - name: Build
-        run: swift build --build-tests
-
-      - name: Unit Tests
-        run: swift test --parallel
-
-  # MARK: - Build & Unit Tests (Linux)
-
-  build-linux:
-    name: Build & Test (Linux)
+  linux:
+    name: Linux (Swift ${{ matrix.swift }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-
+    timeout-minutes: 30
+    container: swift:${{ matrix.swift }}
+    strategy:
+      fail-fast: false
+      matrix:
+        swift: ['6.2', '6.4.3']
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Swift
-        uses: swift-actions/setup-swift@v2
-        with:
-          swift-version: ${{ env.SWIFT_VERSION }}
-
-      - name: Cache SPM
-        uses: actions/cache@v4
-        with:
-          path: .build
-          key: ${{ runner.os }}-spm-${{ github.repository }}-${{ hashFiles('Package.resolved') }}
-          restore-keys: |
-            ${{ runner.os }}-spm-${{ github.repository }}-
-
-      - name: Build
+      - name: Build (with tests)
         run: swift build --build-tests
 
-      - name: Unit Tests
-        run: swift test --parallel
+      - name: Test
+        run: swift test
+
+  no-tls:
+    name: Linux, TLS trait off (Swift ${{ matrix.swift }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: swift:${{ matrix.swift }}
+    strategy:
+      fail-fast: false
+      matrix:
+        swift: ['6.2', '6.4.3']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build without default traits
+        run: swift build --disable-default-traits --build-tests
+
+      - name: Test without default traits
+        run: swift test --disable-default-traits
