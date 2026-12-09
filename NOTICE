@@ -1,8 +1,11 @@
-modbus-swift (North-Zen fork)
+swift-modbus-nio (North-Zen fork of modbus-swift)
 Copyright 2025 Petro Rovenskyi (original work, Apache-2.0, https://github.com/3a4oT/modbus-swift)
 Modifications copyright North-Zen contributors.
 
 This product is a modified version of modbus-swift 1.0.2 (upstream commit 7130151).
 It is licensed under the Apache License, Version 2.0 (see LICENSE). The original copyright and SPDX
-headers are kept in every file; files changed or added by the fork carry a modification note,
-and the list of changes is in FORK.md.
+headers are kept in every file; files changed or added by the fork carry a modification note
+(Apache-2.0 section 4(b)), and the list of changes is in FORK.md.
+
+Test-only dependencies added by the fork (not linked into the library products): swift-certificates and
+swift-crypto, both Apache-2.0, Apple Inc. The fork removed the original Python/shell/Docker reference-server files.
